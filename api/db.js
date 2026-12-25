@@ -1,7 +1,8 @@
 // Vercel Serverless Function: Cloud Database API (Supabase PostgreSQL REST)
 // Optimized for lakh-scale (100,000+) orders using server-side date filters & pagination.
 
-const DEFAULT_DELETE_PASSWORD = "1234";
+const DEFAULT_ADMIN_PASSWORD = "1234";
+const DEFAULT_WORKER_PASSWORD = "0000";
 
 function getDbConfig() {
   const url = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -103,7 +104,8 @@ async function getConfigRow() {
       shopName: "CRAVORY CAFE",
       ownerEmail: "",
       web3formsKey: "",
-      deletePassword: DEFAULT_DELETE_PASSWORD
+      deletePassword: DEFAULT_ADMIN_PASSWORD,
+      workerPassword: DEFAULT_WORKER_PASSWORD
     },
     menu_overrides: {},
     seq_state: {}
@@ -252,10 +254,24 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
 
+    if (action === "verifyLogin") {
+      const { role, password } = body;
+      const configRow = await getConfigRow();
+      const s = configRow.settings || {};
+      const expected =
+        role === "admin"
+          ? s.deletePassword || DEFAULT_ADMIN_PASSWORD
+          : s.workerPassword || DEFAULT_WORKER_PASSWORD;
+      if (password !== expected) {
+        return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
+      }
+      return res.status(200).json({ ok: true, role });
+    }
+
     if (action === "deleteOrder") {
       const { id, password } = body;
       const configRow = await getConfigRow();
-      const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_DELETE_PASSWORD;
+      const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_ADMIN_PASSWORD;
       if (password !== expected) {
         return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
       }
@@ -268,7 +284,7 @@ module.exports = async function handler(req, res) {
     if (action === "clearOrders") {
       const { password, startIso, endIso } = body;
       const configRow = await getConfigRow();
-      const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_DELETE_PASSWORD;
+      const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_ADMIN_PASSWORD;
       if (password !== expected) {
         return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
       }

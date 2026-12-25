@@ -40,7 +40,7 @@
         <span class="db-dot"></span>
         <span id="dbStatusText">Local</span>
       </span>
-      <button id="emailOrdersTopBtn" class="btn btn-accent" type="button" title="Send all previous orders to your email">
+      <button id="emailOrdersTopBtn" class="btn btn-accent admin-only" type="button" title="Send all previous orders to your email">
         <span>📧</span>
         <span class="btn-label">Email Orders</span>
       </button>
@@ -49,13 +49,17 @@
         <span class="btn-label">Today</span>
         <span id="todayCountBadge" class="pill-count">0</span>
       </button>
-      <button id="archiveBtn" class="btn btn-outline" type="button" title="All Orders &amp; Date Filter Archive">
+      <button id="archiveBtn" class="btn btn-outline admin-only" type="button" title="All Orders &amp; Date Filter Archive">
         <span>🗂️</span>
         <span class="btn-label">All Orders</span>
       </button>
-      <button id="settingsBtn" class="btn btn-outline" type="button" title="Shop Setup, Email &amp; Menu Prices">
+      <button id="settingsBtn" class="btn btn-outline admin-only" type="button" title="Shop Setup, Email &amp; Menu Prices">
         <span>⚙️</span>
         <span class="btn-label">Menu / Setup</span>
+      </button>
+      <button id="logoutRoleBtn" class="btn btn-role-badge" type="button" title="Switch / Logout User">
+        <span id="roleBadgeIcon">👷</span>
+        <span id="roleBadgeText">Worker</span>
       </button>
     </div>
   </header>
@@ -262,7 +266,7 @@
           <p class="modal-sub">Showing only today's orders for fast billing • Use All Orders for past dates</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button id="openArchiveFromTodayBtn" class="btn btn-soft" type="button">🗂️ Past / All Orders →</button>
+          <button id="openArchiveFromTodayBtn" class="btn btn-soft admin-only" type="button">🗂️ Past / All Orders →</button>
           <button class="btn-icon close-modal" data-close="historyModal" type="button" aria-label="Close">✕</button>
         </div>
       </div>
@@ -278,9 +282,9 @@
             <button type="button" class="filter-tab" data-history-filter="canceled">❌ Canceled</button>
           </div>
           <div class="history-export-actions">
-            <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue" type="button">📧 Email Today</button>
+            <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue admin-only" type="button">📧 Email Today</button>
             <button id="printAllOrdersBtn" class="btn btn-outline-sm" type="button">🖨️ Print Today</button>
-            <button id="downloadCsvBtn" class="btn btn-outline-sm" type="button">⬇️ CSV</button>
+            <button id="downloadCsvBtn" class="btn btn-outline-sm admin-only" type="button">⬇️ CSV</button>
           </div>
         </div>
 
@@ -425,13 +429,17 @@
 
           <div class="form-row" style="margin-top:10px;">
             <div class="form-group">
-              <label for="currentPasswordSetting">Current Delete Password (default: 1234)</label>
-              <input id="currentPasswordSetting" type="password" placeholder="Enter current password to change" />
+              <label for="currentPasswordSetting">Current Admin Password (default: 1234)</label>
+              <input id="currentPasswordSetting" type="password" placeholder="Enter current Admin password" />
             </div>
             <div class="form-group">
-              <label for="newPasswordSetting">New Delete Password</label>
+              <label for="newPasswordSetting">New Admin Password</label>
               <input id="newPasswordSetting" type="password" placeholder="Leave blank to keep current" />
             </div>
+          </div>
+          <div class="form-group" style="margin-top:10px;">
+            <label for="workerPasswordSetting">Worker Login Password (default: 0000)</label>
+            <input id="workerPasswordSetting" type="text" placeholder="e.g. 0000" />
           </div>
         </div>
 
@@ -443,6 +451,44 @@
       </div>
       <div class="modal-footer">
         <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Two-Role Login Screen (Worker / Admin) -->
+  <div id="loginModal" class="modal-backdrop login-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header login-modal-header">
+        <div class="topbar-brand">
+          <div class="brand-badge" aria-hidden="true">☕</div>
+          <div>
+            <h3 id="loginModalTitle" style="color:#ffffff;">CRAVORY CAFE</h3>
+            <p class="modal-sub" style="color:rgba(255,255,255,0.85);">Select login role to continue</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="login-role-grid">
+          <button type="button" class="login-role-card active" data-login-role="worker">
+            <span class="login-role-emoji">👷</span>
+            <strong>Worker Login</strong>
+            <small>Billing &amp; Today's Orders</small>
+          </button>
+          <button type="button" class="login-role-card" data-login-role="admin">
+            <span class="login-role-emoji">👑</span>
+            <strong>Admin Login</strong>
+            <small>Full Access &amp; Setup</small>
+          </button>
+        </div>
+
+        <div class="form-group">
+          <label id="loginPasswordLabel" for="loginPasswordInput">Worker Password</label>
+          <input id="loginPasswordInput" type="password" placeholder="Enter password" autocomplete="off" />
+          <small id="loginErrorText" class="error-text hidden">Incorrect password. Please try again.</small>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="loginSubmitBtn" class="btn btn-primary" style="width:100%;" type="button">Login to POS →</button>
       </div>
     </div>
   </div>

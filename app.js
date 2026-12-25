@@ -9,12 +9,19 @@
     SEQ: "cravory_order_seq_v1"
   };
 
+  const SESSION_KEYS = {
+    ROLE: "cravory_logged_role_v1"
+  };
+
   const DEFAULT_DELETE_PASSWORD = "1234";
+  const DEFAULT_WORKER_PASSWORD = "0000";
 
   // Application State
   const state = {
     settings: loadSettings(),
     menu: buildMenuWithOverrides(),
+    loggedRole: sessionStorage.getItem(SESSION_KEYS.ROLE) || null, // 'worker' | 'admin' | null
+    selectedLoginRole: "worker",
     activeCategory: "all",
     searchQuery: "",
     cart: [],
@@ -135,6 +142,15 @@
     web3formsKeySetting: document.getElementById("web3formsKeySetting"),
     currentPasswordSetting: document.getElementById("currentPasswordSetting"),
     newPasswordSetting: document.getElementById("newPasswordSetting"),
+    workerPasswordSetting: document.getElementById("workerPasswordSetting"),
+    logoutRoleBtn: document.getElementById("logoutRoleBtn"),
+    roleBadgeIcon: document.getElementById("roleBadgeIcon"),
+    roleBadgeText: document.getElementById("roleBadgeText"),
+    loginModal: document.getElementById("loginModal"),
+    loginPasswordLabel: document.getElementById("loginPasswordLabel"),
+    loginPasswordInput: document.getElementById("loginPasswordInput"),
+    loginErrorText: document.getElementById("loginErrorText"),
+    loginSubmitBtn: document.getElementById("loginSubmitBtn"),
     menuEditorList: document.getElementById("menuEditorList"),
     resetMenuBtn: document.getElementById("resetMenuBtn"),
     saveSettingsBtn: document.getElementById("saveSettingsBtn"),
@@ -144,12 +160,99 @@
   // --- Initialization ---
   function init() {
     startClock();
+    applyLoggedRoleUI();
     renderCategories();
     renderMenu();
     renderCart();
     updateHistoryBadge();
     bindEvents();
     syncFromDatabase();
+
+    if (!state.loggedRole) {
+      openLoginModal("worker");
+    }
+  }
+
+  // --- Two-Role Login (Worker vs Admin) ---
+  function applyLoggedRoleUI() {
+    const isAdmin = state.loggedRole === "admin";
+    document.querySelectorAll(".admin-only").forEach((node) => {
+      node.classList.toggle("hidden", !isAdmin);
+    });
+
+    el.logoutRoleBtn.classList.toggle("is-admin", isAdmin);
+    el.roleBadgeIcon.textContent = isAdmin ? "👑" : "👷";
+    el.roleBadgeText.textContent = isAdmin ? "Admin • Logout" : "Worker • Logout";
+  }
+
+  function openLoginModal(defaultRole = "worker") {
+    state.selectedLoginRole = defaultRole;
+    el.loginPasswordInput.value = "";
+    el.loginErrorText.classList.add("hidden");
+    updateLoginModalRoleUI();
+    el.loginModal.classList.remove("hidden");
+    setTimeout(() => el.loginPasswordInput.focus(), 50);
+  }
+
+  function updateLoginModalRoleUI() {
+    document.querySelectorAll("[data-login-role]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.loginRole === state.selectedLoginRole);
+    });
+    el.loginPasswordLabel.textContent =
+      state.selectedLoginRole === "admin" ? "Admin Password" : "Worker Password";
+    el.loginPasswordInput.placeholder =
+      state.selectedLoginRole === "admin"
+        ? "Enter Admin password (default: 1234)"
+        : "Enter Worker password (default: 0000)";
+  }
+
+  async function submitRoleLogin() {
+    const role = state.selectedLoginRole || "worker";
+    const entered = el.loginPasswordInput.value;
+    const expected =
+      role === "admin"
+        ? state.settings.deletePassword || DEFAULT_DELETE_PASSWORD
+        : state.settings.workerPassword || DEFAULT_WORKER_PASSWORD;
+
+    if (state.dbConnected) {
+      el.loginSubmitBtn.disabled = true;
+      try {
+        await postDbAction({ action: "verifyLogin", role, password: entered });
+      } catch (err) {
+        el.loginSubmitBtn.disabled = false;
+        if (err.wrongPassword) {
+          el.loginErrorText.classList.remove("hidden");
+          el.loginPasswordInput.select();
+        } else {
+          showToast(`Login check failed: ${err.message}`);
+        }
+        return;
+      }
+      el.loginSubmitBtn.disabled = false;
+    } else if (entered !== expected) {
+      el.loginErrorText.classList.remove("hidden");
+      el.loginPasswordInput.select();
+      return;
+    }
+
+    state.loggedRole = role;
+    sessionStorage.setItem(SESSION_KEYS.ROLE, role);
+    el.loginModal.classList.add("hidden");
+    applyLoggedRoleUI();
+    showToast(
+      role === "admin"
+        ? "👑 Logged in as Admin (Full Access)"
+        : "👷 Logged in as Worker"
+    );
+  }
+
+  function logoutCurrentRole() {
+    state.loggedRole = null;
+    sessionStorage.removeItem(SESSION_KEYS.ROLE);
+    el.settingsModal.classList.add("hidden");
+    el.archiveModal.classList.add("hidden");
+    applyLoggedRoleUI();
+    openLoginModal("worker");
   }
 
   // --- Cloud Database Sync (Supabase via /api/db) ---
@@ -221,7 +324,8 @@
           shopName: data.settings.shopName || state.settings.shopName || window.CRAVORY_CONFIG.shopName,
           ownerEmail: data.settings.ownerEmail ?? state.settings.ownerEmail ?? "",
           web3formsKey: data.settings.web3formsKey ?? state.settings.web3formsKey ?? "",
-          deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD
+          deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD,
+          workerPassword: data.settings.workerPassword || state.settings.workerPassword || DEFAULT_WORKER_PASSWORD
         };
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
       }
@@ -278,7 +382,8 @@
           shopName: saved.shopName || window.CRAVORY_CONFIG.shopName,
           ownerEmail: saved.ownerEmail || "",
           web3formsKey: saved.web3formsKey || "",
-          deletePassword: saved.deletePassword || DEFAULT_DELETE_PASSWORD
+          deletePassword: saved.deletePassword || DEFAULT_DELETE_PASSWORD,
+          workerPassword: saved.workerPassword || DEFAULT_WORKER_PASSWORD
         };
       }
     } catch (_) {}
@@ -286,7 +391,8 @@
       shopName: window.CRAVORY_CONFIG.shopName,
       ownerEmail: "",
       web3formsKey: "",
-      deletePassword: DEFAULT_DELETE_PASSWORD
+      deletePassword: DEFAULT_DELETE_PASSWORD,
+      workerPassword: DEFAULT_WORKER_PASSWORD
     };
   }
 
@@ -1365,6 +1471,10 @@
   }
 
   function openArchiveModal() {
+    if (state.loggedRole !== "admin") {
+      showToast("Only Admin can access All Orders.");
+      return;
+    }
     el.archiveModal.classList.remove("hidden");
     if (!state.archive.fromDate && !state.archive.toDate && state.archive.preset === "7days") {
       applyArchivePreset("7days");
@@ -1500,6 +1610,10 @@
   }
 
   async function triggerEmailOrders(ordersList, titleLabel = "TODAY'S ORDERS REPORT") {
+    if (state.loggedRole !== "admin") {
+      showToast("Only Admin can email orders.");
+      return;
+    }
     if (!ordersList || ordersList.length === 0) {
       showToast("No saved orders to email yet!");
       return;
@@ -1624,11 +1738,16 @@
 
   // --- Settings & Price Editor ---
   function openSettingsModal() {
+    if (state.loggedRole !== "admin") {
+      showToast("Only Admin can access Menu / Setup.");
+      return;
+    }
     el.shopNameSetting.value = state.settings.shopName;
     el.ownerEmailSetting.value = state.settings.ownerEmail || "";
     el.web3formsKeySetting.value = state.settings.web3formsKey || "";
     el.currentPasswordSetting.value = "";
     el.newPasswordSetting.value = "";
+    el.workerPasswordSetting.value = state.settings.workerPassword || DEFAULT_WORKER_PASSWORD;
     renderMenuEditor();
     el.settingsModal.classList.remove("hidden");
   }
@@ -1679,11 +1798,14 @@
       nextPassword = newPwd;
     }
 
+    const nextWorkerPassword = el.workerPasswordSetting.value.trim() || DEFAULT_WORKER_PASSWORD;
+
     state.settings = {
       shopName: newShop,
       ownerEmail,
       web3formsKey,
-      deletePassword: nextPassword
+      deletePassword: nextPassword,
+      workerPassword: nextWorkerPassword
     };
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
 
@@ -1886,6 +2008,21 @@
       el.customModal.classList.add("hidden");
     });
 
+    // Two-Role Login & Logout
+    el.logoutRoleBtn.addEventListener("click", logoutCurrentRole);
+    document.querySelectorAll("[data-login-role]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedLoginRole = btn.dataset.loginRole;
+        el.loginErrorText.classList.add("hidden");
+        updateLoginModalRoleUI();
+        el.loginPasswordInput.focus();
+      });
+    });
+    el.loginSubmitBtn.addEventListener("click", submitRoleLogin);
+    el.loginPasswordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitRoleLogin();
+    });
+
     // History, Filter, Email & Password Delete
     el.historyBtn.addEventListener("click", openHistoryModal);
     el.archiveBtn.addEventListener("click", openArchiveModal);
@@ -1988,7 +2125,7 @@
 
     document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
       backdrop.addEventListener("click", (e) => {
-        if (e.target === backdrop) {
+        if (e.target === backdrop && backdrop.id !== "loginModal") {
           backdrop.classList.add("hidden");
         }
       });
