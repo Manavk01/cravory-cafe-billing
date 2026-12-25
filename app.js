@@ -35,6 +35,7 @@
     editingOrderNumber: null,
     dbConnected: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
+    pendingCancelTarget: null, // { id, orderNumber }
     modalSelection: null,
     archive: {
       preset: "7days",
@@ -136,6 +137,9 @@
     deletePasswordInput: document.getElementById("deletePasswordInput"),
     passwordErrorText: document.getElementById("passwordErrorText"),
     confirmDeleteBtn: document.getElementById("confirmDeleteBtn"),
+    confirmCancelModal: document.getElementById("confirmCancelModal"),
+    confirmCancelText: document.getElementById("confirmCancelText"),
+    confirmCancelBtn: document.getElementById("confirmCancelBtn"),
     settingsModal: document.getElementById("settingsModal"),
     shopNameSetting: document.getElementById("shopNameSetting"),
     ownerEmailSetting: document.getElementById("ownerEmailSetting"),
@@ -1063,20 +1067,31 @@
     saveOrdersToStorage();
   }
 
-  async function cancelOrRestoreOrder(orderId, orderNumber) {
+  function cancelOrRestoreOrder(orderId, orderNumber) {
     const order = findOrderEverywhere(orderId, orderNumber);
     if (!order) return;
 
-    const currentlyCanceled = order.paymentMode === "Canceled";
-    if (!currentlyCanceled) {
-      if (!window.confirm(`Mark Order #${order.orderNumber} as Canceled?`)) {
-        return;
-      }
+    if (order.paymentMode !== "Canceled") {
+      state.pendingCancelTarget = { id: order.id, orderNumber: order.orderNumber };
+      el.confirmCancelText.innerHTML = `Are you sure you want to mark <strong>Order #${escapeHtml(
+        order.orderNumber
+      )}</strong> (${formatCurrency(order.total)}) as <strong>Canceled</strong>?`;
+      el.confirmCancelModal.classList.remove("hidden");
+      return;
+    }
+
+    applyOrderCancelOrRestore(order, true);
+  }
+
+  async function applyOrderCancelOrRestore(order, isRestore) {
+    if (!order) return;
+
+    if (isRestore) {
+      order.paymentMode = "Pending";
+    } else {
       order.paymentMode = "Canceled";
       order.takenByCustomer = false;
       order.takenAt = null;
-    } else {
-      order.paymentMode = "Pending";
     }
 
     order.editedAt = formatTimestamp(new Date());
@@ -1090,7 +1105,7 @@
     );
 
     showToast(
-      currentlyCanceled
+      isRestore
         ? `↩ Order #${order.orderNumber} restored as Unpaid (Pending)`
         : `❌ Order #${order.orderNumber} marked Canceled`
     );
@@ -2101,6 +2116,14 @@
     el.confirmDeleteBtn.addEventListener("click", executeConfirmedDelete);
     el.deletePasswordInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") executeConfirmedDelete();
+    });
+    el.confirmCancelBtn.addEventListener("click", () => {
+      if (!state.pendingCancelTarget) return;
+      const { id, orderNumber } = state.pendingCancelTarget;
+      state.pendingCancelTarget = null;
+      el.confirmCancelModal.classList.add("hidden");
+      const order = findOrderEverywhere(id, orderNumber);
+      applyOrderCancelOrRestore(order, false);
     });
 
     // Settings

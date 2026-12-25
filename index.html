@@ -372,6 +372,26 @@
     </div>
   </div>
 
+  <!-- Cancel Order Confirmation Modal -->
+  <div id="confirmCancelModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmCancelTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="confirmCancelTitle">Cancel Order?</h3>
+          <p id="confirmCancelSub" class="modal-sub">This order will be excluded from today's sales.</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="confirmCancelModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmCancelText" style="font-size:0.92rem;color:var(--text);line-height:1.5;"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal" data-close="confirmCancelModal" type="button">Keep Order</button>
+        <button id="confirmCancelBtn" class="btn btn-danger" type="button">❌ Yes, Cancel Order</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Password Confirmation Modal for Deleting Orders -->
   <div id="passwordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
     <div class="modal-card modal-sm">
