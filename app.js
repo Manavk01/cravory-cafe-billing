@@ -1035,25 +1035,26 @@
         : `<span class="status-badge waiting">⏳ Waiting for Customer</span>`;
 
       const noteHtml = ord.notes
-        ? `<div class="history-note">📝 Note: ${escapeHtml(ord.notes)}</div>`
+        ? `<div class="history-note">📝 <strong>Note:</strong> ${escapeHtml(ord.notes)}</div>`
         : "";
 
       card.innerHTML = `
         <div class="history-card-top">
           <div>
-            <strong>#${escapeHtml(ord.orderNumber)}</strong> • ${escapeHtml(ord.orderType)}
-            ${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
+            <div class="history-bill-title">
+              #${escapeHtml(ord.orderNumber)} • ${escapeHtml(ord.orderType)}${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
+            </div>
+            <div class="history-meta-sub">
+              🕒 ${escapeHtml(ord.timestampText)}${ord.editedAt ? ` • Edited: ${escapeHtml(ord.editedAt)}` : ""}
+            </div>
           </div>
-          <div>
-            <span class="card-cat-tag">${escapeHtml(ord.paymentMode)}</span>
-            <strong>${formatCurrency(ord.total)}</strong>
+          <div class="history-right-badges">
+            ${statusBadge}
+            <span class="card-cat-tag" style="margin-bottom:0;font-size:0.76rem;padding:4px 10px;">${escapeHtml(ord.paymentMode)}</span>
+            <span class="history-total-amount">${formatCurrency(ord.total)}</span>
           </div>
         </div>
-        <div class="history-card-top">
-          <div class="history-items-summary">🕒 ${escapeHtml(ord.timestampText)}${ord.editedAt ? ` (Edited: ${escapeHtml(ord.editedAt)})` : ""}</div>
-          ${statusBadge}
-        </div>
-        <div class="history-items-summary">${escapeHtml(summary)}</div>
+        <div class="history-items-box">${escapeHtml(summary)}</div>
         ${noteHtml}
         <div class="history-actions">
           <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
