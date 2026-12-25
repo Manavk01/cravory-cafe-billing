@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cravory Cafe — POS & WhatsApp Billing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-badge" aria-hidden="true">☕</div>
+      <div>
+        <h1 class="brand-title">CRAVORY CAFE</h1>
+        <p class="brand-subtitle">Smart Billing &amp; WhatsApp POS</p>
+      </div>
+    </div>
+
+    <div class="topbar-search">
+      <span class="search-icon" aria-hidden="true">🔍</span>
+      <input
+        id="searchInput"
+        type="search"
+        placeholder="Search coffee, boba, shake, pizza, pasta, brownie..."
+        autocomplete="off"
+      />
+      <button id="clearSearchBtn" class="icon-clear hidden" type="button" aria-label="Clear search">✕</button>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="live-clock" id="liveClock" title="Current live order time">
+        <span class="clock-dot"></span>
+        <span id="clockText">--:--</span>
+      </div>
+      <button id="waStatusBtn" class="btn btn-outline" type="button" title="WhatsApp Direct Send Status">
+        <span class="wa-dot" id="waDot"></span>
+        <span id="waStatusLabel" class="btn-label">WA Connect</span>
+      </button>
+      <button id="historyBtn" class="btn btn-outline" type="button">
+        <span>📋</span>
+        <span class="btn-label">Orders</span>
+        <span id="todayCountBadge" class="pill-count">0</span>
+      </button>
+      <button id="settingsBtn" class="btn btn-outline" type="button" title="Edit Menu Prices &amp; WhatsApp Number">
+        <span>⚙️</span>
+        <span class="btn-label">Menu / Setup</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="pos-layout">
+    <!-- Left Column: Categories & Menu Grid -->
+    <section class="menu-section" aria-label="Cafe Menu">
+      <!-- Category Pills -->
+      <div class="category-bar" id="categoryBar" role="tablist" aria-label="Menu Categories"></div>
+
+      <!-- Menu Header Summary -->
+      <div class="menu-meta-bar">
+        <div>
+          <h2 id="activeCategoryTitle" class="section-heading">All Items</h2>
+          <p id="menuCountText" class="section-sub">Showing 0 items</p>
+        </div>
+        <button id="customItemBtn" class="btn btn-soft" type="button">
+          + Custom Item
+        </button>
+      </div>
+
+      <!-- Menu Grid -->
+      <div id="menuGrid" class="menu-grid"></div>
+    </section>
+
+    <!-- Right Column (Desktop) / Slide-up Drawer (Mobile): Current Bill -->
+    <aside id="billPanel" class="bill-panel" aria-label="Current Bill">
+      <div class="bill-drawer-handle" id="closeDrawerHandle">
+        <span></span>
+      </div>
+
+      <div class="bill-header">
+        <div class="bill-title-row">
+          <div>
+            <span class="order-number-tag" id="orderNumberDisplay">Bill #CC-101</span>
+            <h2 class="bill-heading">Current Order</h2>
+          </div>
+          <div class="bill-header-actions">
+            <button id="closeMobileBillBtn" class="btn-icon mobile-only" type="button" aria-label="Close bill">✕</button>
+            <button id="clearCartBtn" class="btn btn-ghost-danger" type="button" title="Clear current order">Clear</button>
+          </div>
+        </div>
+
+        <!-- Order Meta Controls -->
+        <div class="order-type-tabs" role="group" aria-label="Order Type">
+          <button type="button" class="seg-btn active" data-order-type="Dine-In">Dine-In</button>
+          <button type="button" class="seg-btn" data-order-type="Takeaway">Takeaway</button>
+          <button type="button" class="seg-btn" data-order-type="Delivery">Delivery</button>
+        </div>
+
+        <div class="customer-inputs">
+          <input id="customerNameInput" type="text" placeholder="Table No. / Customer Name" />
+          <input id="customerPhoneInput" type="tel" placeholder="Customer Mobile (Optional)" />
+        </div>
+      </div>
+
+      <!-- Cart Items -->
+      <div id="cartItemsContainer" class="cart-items">
+        <div class="empty-cart">
+          <div class="empty-cart-icon">🧾</div>
+          <p class="empty-cart-title">No items added yet</p>
+          <p class="empty-cart-sub">Tap any item from the menu to start building the bill.</p>
+        </div>
+      </div>
+
+      <!-- Bill Footer & Checkout -->
+      <div class="bill-footer">
+        <div class="bill-extras">
+          <div class="discount-row">
+            <label for="discountInput">Discount (₹)</label>
+            <input id="discountInput" type="number" min="0" step="1" value="0" />
+          </div>
+          <input id="orderNotesInput" type="text" placeholder="Order note (e.g. Less sugar, extra spicy)..." />
+        </div>
+
+        <div class="payment-modes" role="group" aria-label="Payment Mode">
+          <button type="button" class="pay-pill active" data-payment="Cash">💵 Cash</button>
+          <button type="button" class="pay-pill" data-payment="UPI">📱 UPI</button>
+          <button type="button" class="pay-pill" data-payment="Card">💳 Card</button>
+          <button type="button" class="pay-pill" data-payment="Pending">⏳ Pending</button>
+        </div>
+
+        <div class="totals-box">
+          <div class="total-line">
+            <span>Items (<span id="totalQtyDisplay">0</span>)</span>
+            <span id="subtotalDisplay">₹0</span>
+          </div>
+          <div class="total-line discount-line hidden" id="discountLine">
+            <span>Discount</span>
+            <span id="discountAmountDisplay">-₹0</span>
+          </div>
+          <div class="total-line grand-total">
+            <span>Grand Total</span>
+            <span id="grandTotalDisplay">₹0</span>
+          </div>
+        </div>
+
+        <div class="checkout-actions">
+          <button id="sendWhatsappBtn" class="btn btn-whatsapp" type="button" disabled>
+            <span class="wa-icon">💬</span>
+            <span>Send Bill on WhatsApp</span>
+          </button>
+          <div class="secondary-checkout-row">
+            <button id="previewBillBtn" class="btn btn-outline-sm" type="button" disabled>👁️ Preview Bill</button>
+            <button id="copyBillBtn" class="btn btn-outline-sm" type="button" disabled>📋 Copy Text</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Mobile Sticky Bottom Checkout Bar -->
+  <div id="mobileCartBar" class="mobile-cart-bar hidden">
+    <div class="mobile-cart-info" id="openMobileBillBtn">
+      <div class="mobile-cart-count"><span id="mobileQty">0</span> items</div>
+      <div class="mobile-cart-total" id="mobileTotal">₹0</div>
+    </div>
+    <button id="mobileViewBillBtn" class="btn btn-primary-sm" type="button">
+      View Bill &amp; Send →
+    </button>
+  </div>
+
+  <!-- Variant / Add-on Picker Modal -->
+  <div id="itemModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="itemModalTitle">Customize Item</h3>
+          <p id="itemModalSub" class="modal-sub"></p>
+        </div>
+        <button class="btn-icon close-modal" data-close="itemModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="itemModalBody"></div>
+      <div class="modal-footer">
+        <div class="modal-price-preview">Total: <strong id="itemModalTotal">₹0</strong></div>
+        <button id="itemModalConfirmBtn" class="btn btn-primary" type="button">Add to Bill</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Item Modal -->
+  <div id="customModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="customModalTitle">Add Custom Item</h3>
+        <button class="btn-icon close-modal" data-close="customModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="customNameInput">Item Name</label>
+          <input id="customNameInput" type="text" placeholder="e.g. Mineral Water / Extra Cheese" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="customPriceInput">Price (₹)</label>
+            <input id="customPriceInput" type="number" min="1" step="1" placeholder="20" />
+          </div>
+          <div class="form-group">
+            <label for="customQtyInput">Qty</label>
+            <input id="customQtyInput" type="number" min="1" step="1" value="1" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal" data-close="customModal" type="button">Cancel</button>
+        <button id="addCustomConfirmBtn" class="btn btn-primary" type="button">Add to Bill</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bill Preview / Digital Receipt Modal -->
+  <div id="previewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="previewModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="previewModalTitle">Digital Bill Receipt</h3>
+        <button class="btn-icon close-modal" data-close="previewModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre id="receiptPreviewText" class="receipt-box"></pre>
+      </div>
+      <div class="modal-footer">
+        <button id="printReceiptBtn" class="btn btn-outline" type="button">🖨️ Print / PDF</button>
+        <button id="previewSendWaBtn" class="btn btn-whatsapp" type="button">💬 Send on WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Order History & Daily Sales Modal -->
+  <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="historyModalTitle">Order History &amp; Sales</h3>
+          <p class="modal-sub">Saved locally on this device</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="historyModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sales-summary-grid" id="salesSummaryGrid"></div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="clearHistoryBtn" class="btn btn-ghost-danger" type="button">Clear History</button>
+        <button class="btn btn-outline close-modal" data-close="historyModal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Menu Price Editor Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="settingsModalTitle">Shop Setup &amp; Menu Price Editor</h3>
+          <p class="modal-sub">Changes save automatically in your browser</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="settingsModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setup-box">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="shopNameSetting">Cafe / Shop Name</label>
+              <input id="shopNameSetting" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="whatsappSetting">WhatsApp Number (with 91 for India)</label>
+              <input id="whatsappSetting" type="tel" placeholder="918851185643" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-top:10px;">
+            <label for="callmebotKeySetting">CallMeBot API Key (Optional — Free Cloud Direct Send without Laptop)</label>
+            <input id="callmebotKeySetting" type="text" placeholder="Enter API key from CallMeBot (e.g. 123456)" />
+            <small style="color:var(--text-muted);font-size:0.74rem;">
+              To activate: Save <strong>+34 644 26 33 77</strong> (or check callmebot.com) on WhatsApp and send:
+              <em>I allow callmebot to send me messages</em>
+            </small>
+          </div>
+        </div>
+
+        <div class="editor-header-row">
+          <h4>Menu Prices</h4>
+          <button id="resetMenuBtn" class="btn btn-ghost-danger" type="button">Reset Default Prices</button>
+        </div>
+        <div id="menuEditorList" class="menu-editor-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WhatsApp Direct Connection Modal -->
+  <div id="waModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="waModalTitle">Direct WhatsApp Setup</h3>
+          <p class="modal-sub">Send bills directly without redirecting</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="waModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="waModalBody"></div>
+      <div class="modal-footer" id="waModalFooter">
+        <button class="btn btn-outline close-modal" data-close="waModal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="menu-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
