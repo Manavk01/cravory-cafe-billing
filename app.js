@@ -868,12 +868,25 @@
     renderMenu();
   }
 
+  function isOrderToday(order) {
+    if (order && order.timestampIso) {
+      const d = new Date(order.timestampIso);
+      if (!Number.isNaN(d.getTime())) {
+        const now = new Date();
+        return (
+          d.getFullYear() === now.getFullYear() &&
+          d.getMonth() === now.getMonth() &&
+          d.getDate() === now.getDate()
+        );
+      }
+    }
+    const todayPrefix = formatTimestamp(new Date()).split(",")[0];
+    return String((order && order.timestampText) || "").startsWith(todayPrefix);
+  }
+
   // --- Order History, Taken Status & Password Delete ---
   function updateHistoryBadge() {
-    const todayPrefix = formatTimestamp(new Date()).split(",")[0];
-    const todayCount = state.orders.filter((o) =>
-      String(o.timestampText || "").startsWith(todayPrefix)
-    ).length;
+    const todayCount = state.orders.filter(isOrderToday).length;
     el.todayCountBadge.textContent = todayCount;
   }
 
@@ -993,10 +1006,7 @@
   }
 
   function renderHistoryModalContent() {
-    const todayPrefix = formatTimestamp(new Date()).split(",")[0];
-    const todayOrders = state.orders.filter((o) =>
-      String(o.timestampText || "").startsWith(todayPrefix)
-    );
+    const todayOrders = state.orders.filter(isOrderToday);
     const todayTotal = todayOrders.reduce((s, o) => s + (o.total || 0), 0);
     const waitingCount = state.orders.filter((o) => !o.takenByCustomer).length;
     const takenCount = state.orders.filter((o) => o.takenByCustomer).length;
