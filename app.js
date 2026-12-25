@@ -92,6 +92,9 @@
     settingsModal: document.getElementById("settingsModal"),
     shopNameSetting: document.getElementById("shopNameSetting"),
     whatsappSetting: document.getElementById("whatsappSetting"),
+    greenApiUrlSetting: document.getElementById("greenApiUrlSetting"),
+    greenIdSetting: document.getElementById("greenIdSetting"),
+    greenTokenSetting: document.getElementById("greenTokenSetting"),
     callmebotKeySetting: document.getElementById("callmebotKeySetting"),
     menuEditorList: document.getElementById("menuEditorList"),
     resetMenuBtn: document.getElementById("resetMenuBtn"),
@@ -128,6 +131,9 @@
         return {
           shopName: saved.shopName || window.CRAVORY_CONFIG.shopName,
           whatsappNumber: migratedPhone,
+          greenApiUrl: saved.greenApiUrl || "",
+          greenIdInstance: saved.greenIdInstance || "",
+          greenApiToken: saved.greenApiToken || "",
           callmebotApiKey: saved.callmebotApiKey || ""
         };
       }
@@ -135,8 +141,18 @@
     return {
       shopName: window.CRAVORY_CONFIG.shopName,
       whatsappNumber: window.CRAVORY_CONFIG.whatsappNumber,
+      greenApiUrl: "",
+      greenIdInstance: "",
+      greenApiToken: "",
       callmebotApiKey: ""
     };
+  }
+
+  function hasCloudDirectConfig() {
+    return Boolean(
+      (state.settings.greenIdInstance && state.settings.greenApiToken) ||
+        state.settings.callmebotApiKey
+    );
   }
 
   function loadMenuOverrides() {
@@ -634,7 +650,7 @@
     return lines.join("\n");
   }
 
-  async function sendViaCloudCallMeBot(phone, message) {
+  async function sendViaCloudApi(phone, message) {
     const endpoints = ["/api/send-whatsapp", "/.netlify/functions/send-whatsapp"];
     let lastError = "Cloud WhatsApp endpoint not found.";
 
@@ -646,6 +662,9 @@
           body: JSON.stringify({
             phone,
             message,
+            greenApiUrl: state.settings.greenApiUrl || "",
+            greenIdInstance: state.settings.greenIdInstance || "",
+            greenApiToken: state.settings.greenApiToken || "",
             apiKey: state.settings.callmebotApiKey || ""
           })
         });
@@ -669,13 +688,13 @@
     bill.whatsappText = messageText;
     const phone = cleanWhatsAppNumber(state.settings.whatsappNumber);
 
-    // 1. Try Cloud Direct Send via CallMeBot (works 24/7 on Vercel/Netlify with zero laptop!)
-    if (!forceRedirect && state.settings.callmebotApiKey) {
+    // 1. Try Cloud Direct Send via GREEN-API or CallMeBot (works 24/7 on Vercel/Netlify with zero laptop!)
+    if (!forceRedirect && hasCloudDirectConfig()) {
       const originalLabel = el.sendWhatsappBtn.innerHTML;
       el.sendWhatsappBtn.disabled = true;
       el.sendWhatsappBtn.textContent = "Sending to WhatsApp...";
       try {
-        const cloudResult = await sendViaCloudCallMeBot(phone, messageText);
+        const cloudResult = await sendViaCloudApi(phone, messageText);
         if (cloudResult.ok) {
           finalizeOrderLocally(bill);
           showToast(`✅ Bill #${bill.orderNumber} sent directly to WhatsApp!`);
@@ -792,7 +811,7 @@
 
   function updateWaIndicator() {
     el.waDot.classList.remove("connected", "offline");
-    if (state.settings.callmebotApiKey) {
+    if (hasCloudDirectConfig()) {
       el.waDot.classList.add("connected");
       el.waStatusLabel.textContent = "WA Cloud ✓";
     } else if (!state.waServer.available) {
@@ -815,10 +834,14 @@
 
   function renderWaModalContent(hasPendingBill) {
     const wa = state.waServer;
-    if (state.settings.callmebotApiKey) {
+    if (hasCloudDirectConfig()) {
+      const providerLabel =
+        state.settings.greenIdInstance && state.settings.greenApiToken
+          ? "GREEN-API"
+          : "CallMeBot";
       el.waModalBody.innerHTML = `
         <div class="wa-connected-card">
-          <p style="font-size:1.05rem;font-weight:700;">✅ Cloud Direct Active (CallMeBot)</p>
+          <p style="font-size:1.05rem;font-weight:700;">✅ Cloud Direct Active (${providerLabel})</p>
           <p style="font-size:0.82rem;margin-top:6px;">
             Bills send directly to <strong>${escapeHtml(state.settings.whatsappNumber)}</strong> from anywhere — no laptop needed!
           </p>
@@ -828,11 +851,11 @@
       el.waModalBody.innerHTML = `
         <div class="qr-box">
           <p><strong>Free Cloud Direct Setup (No Laptop Needed!)</strong></p>
-          <p style="font-size:0.82rem;color:var(--text-muted);text-align:left;line-height:1.5;">
-            1. Host this folder free on <strong>Vercel</strong> or <strong>Netlify</strong>.<br/>
-            2. Save CallMeBot's WhatsApp number (check <strong>callmebot.com</strong>) on your phone.<br/>
-            3. Send: <em>I allow callmebot to send me messages</em> to get your free API key.<br/>
-            4. Paste that API key inside <strong>Menu / Setup</strong>!
+          <p style="font-size:0.82rem;color:var(--text-muted);text-align:left;line-height:1.55;">
+            1. Create a free account at <strong>green-api.com</strong> (Developer Plan — ₹0/month, free up to 3 chats).<br/>
+            2. Create an instance &amp; scan the QR code once with WhatsApp.<br/>
+            3. Copy your <strong>apiUrl</strong>, <strong>idInstance</strong>, and <strong>apiTokenInstance</strong>.<br/>
+            4. Paste them inside <strong>Menu / Setup</strong>!
           </p>
         </div>
       `;
@@ -870,7 +893,7 @@
     }
 
     el.waModalFooter.innerHTML = "";
-    if (!state.settings.callmebotApiKey && !wa.available) {
+    if (!hasCloudDirectConfig() && !wa.available) {
       const setupBtn = document.createElement("button");
       setupBtn.type = "button";
       setupBtn.className = "btn btn-outline";
@@ -1012,6 +1035,9 @@
   function openSettingsModal() {
     el.shopNameSetting.value = state.settings.shopName;
     el.whatsappSetting.value = state.settings.whatsappNumber;
+    el.greenApiUrlSetting.value = state.settings.greenApiUrl || "";
+    el.greenIdSetting.value = state.settings.greenIdInstance || "";
+    el.greenTokenSetting.value = state.settings.greenApiToken || "";
     el.callmebotKeySetting.value = state.settings.callmebotApiKey || "";
     renderMenuEditor();
     el.settingsModal.classList.remove("hidden");
@@ -1049,8 +1075,18 @@
   function saveSettingsAndPrices() {
     const newShop = el.shopNameSetting.value.trim() || "CRAVORY CAFE";
     const newPhone = cleanWhatsAppNumber(el.whatsappSetting.value);
+    const greenApiUrl = el.greenApiUrlSetting.value.trim();
+    const greenIdInstance = el.greenIdSetting.value.trim();
+    const greenApiToken = el.greenTokenSetting.value.trim();
     const newApiKey = el.callmebotKeySetting.value.trim();
-    state.settings = { shopName: newShop, whatsappNumber: newPhone, callmebotApiKey: newApiKey };
+    state.settings = {
+      shopName: newShop,
+      whatsappNumber: newPhone,
+      greenApiUrl,
+      greenIdInstance,
+      greenApiToken,
+      callmebotApiKey: newApiKey
+    };
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
     updateWaIndicator();
 

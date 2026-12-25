@@ -280,12 +280,25 @@
             </div>
           </div>
           <div class="form-group" style="margin-top:10px;">
-            <label for="callmebotKeySetting">CallMeBot API Key (Optional — Free Cloud Direct Send without Laptop)</label>
-            <input id="callmebotKeySetting" type="text" placeholder="Enter API key from CallMeBot (e.g. 123456)" />
-            <small style="color:var(--text-muted);font-size:0.74rem;">
-              To activate: Save <strong>+34 644 26 33 77</strong> (or check callmebot.com) on WhatsApp and send:
-              <em>I allow callmebot to send me messages</em>
-            </small>
+            <label for="greenApiUrlSetting">GREEN-API URL (Recommended — Free Cloud Direct, No Laptop Needed)</label>
+            <input id="greenApiUrlSetting" type="url" placeholder="https://7103.api.green-api.com" />
+          </div>
+          <div class="form-row" style="margin-top:8px;">
+            <div class="form-group">
+              <label for="greenIdSetting">GREEN-API idInstance</label>
+              <input id="greenIdSetting" type="text" placeholder="e.g. 7103123456" />
+            </div>
+            <div class="form-group">
+              <label for="greenTokenSetting">GREEN-API apiTokenInstance</label>
+              <input id="greenTokenSetting" type="text" placeholder="Your GREEN-API token" />
+            </div>
+          </div>
+          <small style="display:block;margin-top:4px;color:var(--text-muted);font-size:0.74rem;">
+            Free Developer Plan at <strong>green-api.com</strong> (free up to 3 chats, scan QR once, works 24/7 from Vercel!).
+          </small>
+          <div class="form-group" style="margin-top:10px;">
+            <label for="callmebotKeySetting">CallMeBot API Key (Optional Backup)</label>
+            <input id="callmebotKeySetting" type="text" placeholder="Optional CallMeBot API key" />
           </div>
         </div>
 
