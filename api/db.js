@@ -1,7 +1,5 @@
 // Vercel Serverless Function: Cloud Database API (Supabase PostgreSQL REST)
-// Uses Vercel Environment Variables:
-//   SUPABASE_URL
-//   SUPABASE_KEY  (use service_role key or anon key from Supabase -> Project Settings -> API)
+// Optimized for lakh-scale (100,000+) orders using server-side date filters & pagination.
 
 const DEFAULT_DELETE_PASSWORD = "1234";
 
@@ -45,7 +43,7 @@ async function sbFetch(path, options = {}) {
       `Supabase error (${res.status})`;
     throw new Error(msg);
   }
-  return data;
+  return { data, headers: res.headers };
 }
 
 function rowToOrder(row) {
@@ -97,7 +95,7 @@ function orderToRow(ord) {
 }
 
 async function getConfigRow() {
-  const rows = await sbFetch("app_config?id=eq.default&select=*");
+  const { data: rows } = await sbFetch("app_config?id=eq.default&select=*");
   if (Array.isArray(rows) && rows.length > 0) return rows[0];
   return {
     id: "default",
@@ -112,6 +110,38 @@ async function getConfigRow() {
   };
 }
 
+function buildFilterParams(query) {
+  const filters = [];
+  if (query.startIso) {
+    filters.push(`timestamp_iso=gte.${encodeURIComponent(query.startIso)}`);
+  }
+  if (query.endIso) {
+    filters.push(`timestamp_iso=lte.${encodeURIComponent(query.endIso)}`);
+  }
+  if (query.payment && query.payment !== "all") {
+    filters.push(`payment_mode=eq.${encodeURIComponent(query.payment)}`);
+  }
+  if (query.taken === "waiting") {
+    filters.push("taken_by_customer=is.false");
+  } else if (query.taken === "taken") {
+    filters.push("taken_by_customer=is.true");
+  }
+  if (query.search && query.search.trim()) {
+    const clean = query.search.trim().replace(/[,()]/g, " ");
+    const pattern = `*${clean}*`;
+    const orExpr = `(order_number.ilike.${pattern},customer_name.ilike.${pattern},customer_phone.ilike.${pattern},notes.ilike.${pattern})`;
+    filters.push(`or=${encodeURIComponent(orExpr)}`);
+  }
+  return filters.join("&");
+}
+
+function parseTotalFromContentRange(headers, fallbackLen) {
+  const cr = headers.get("content-range") || headers.get("Content-Range") || "";
+  const match = cr.match(/\/(\d+|\*)$/);
+  if (match && match[1] !== "*") return Number(match[1]);
+  return fallbackLen;
+}
+
 module.exports = async function handler(req, res) {
   const cfg = getDbConfig();
   if (!cfg.configured) {
@@ -120,15 +150,46 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === "GET") {
-      const [orderRows, configRow] = await Promise.all([
-        sbFetch("orders?select=*&order=created_at.desc&limit=500"),
+      const q = req.query || {};
+      const mode = q.mode || "today";
+
+      if (mode === "archive") {
+        const page = Math.max(1, parseInt(q.page, 10) || 1);
+        const pageSize = Math.min(100, Math.max(10, parseInt(q.pageSize, 10) || 25));
+        const offset = (page - 1) * pageSize;
+        const filterStr = buildFilterParams(q);
+        const basePath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=${pageSize}&offset=${offset}`;
+
+        const { data: orderRows, headers } = await sbFetch(basePath, {
+          headers: { Prefer: "count=exact" }
+        });
+
+        const list = Array.isArray(orderRows) ? orderRows.map(rowToOrder) : [];
+        const totalCount = parseTotalFromContentRange(headers, list.length);
+
+        return res.status(200).json({
+          ok: true,
+          configured: true,
+          orders: list,
+          totalCount,
+          page,
+          pageSize
+        });
+      }
+
+      // Default mode ("today"): fetch only today's orders (or latest 300 if no range given) + config
+      const filterStr = buildFilterParams(q);
+      const todayPath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=500`;
+
+      const [ordersResp, configRow] = await Promise.all([
+        sbFetch(todayPath),
         getConfigRow()
       ]);
 
       return res.status(200).json({
         ok: true,
         configured: true,
-        orders: Array.isArray(orderRows) ? orderRows.map(rowToOrder) : [],
+        orders: Array.isArray(ordersResp.data) ? ordersResp.data.map(rowToOrder) : [],
         settings: configRow.settings || {},
         menuOverrides: configRow.menu_overrides || {},
         seqState: configRow.seq_state || {}
@@ -205,15 +266,20 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === "clearOrders") {
-      const { password } = body;
+      const { password, startIso, endIso } = body;
       const configRow = await getConfigRow();
       const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_DELETE_PASSWORD;
       if (password !== expected) {
         return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
       }
-      await sbFetch("orders?id=neq.__none__", {
-        method: "DELETE"
-      });
+      if (startIso && endIso) {
+        await sbFetch(
+          `orders?timestamp_iso=gte.${encodeURIComponent(startIso)}&timestamp_iso=lte.${encodeURIComponent(endIso)}`,
+          { method: "DELETE" }
+        );
+      } else {
+        await sbFetch("orders?id=neq.__none__", { method: "DELETE" });
+      }
       return res.status(200).json({ ok: true });
     }
 

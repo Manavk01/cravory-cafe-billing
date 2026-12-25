@@ -1542,6 +1542,113 @@ input {
   font-weight: 600;
 }
 
+/* Archive Modal & Date Filters */
+.archive-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.preset-pill {
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.preset-pill.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.archive-filters-bar {
+  display: grid;
+  grid-template-columns: 145px 145px minmax(160px, 1fr) 135px 120px;
+  gap: 8px;
+  align-items: end;
+  background: var(--surface-soft);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.archive-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.archive-field label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.archive-field input,
+.archive-field select {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 0.82rem;
+  font-family: inherit;
+  outline: none;
+}
+
+.archive-field input:focus,
+.archive-field select:focus {
+  border-color: var(--primary);
+}
+
+.archive-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.archive-summary-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.archive-pagination-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.page-indicator {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+@media (max-width: 860px) {
+  .archive-filters-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .archive-search-field {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 600px) {
   .modal-card.modal-xl {
     width: 96vw;

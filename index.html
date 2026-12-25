@@ -44,10 +44,14 @@
         <span>📧</span>
         <span class="btn-label">Email Orders</span>
       </button>
-      <button id="historyBtn" class="btn btn-outline" type="button">
+      <button id="historyBtn" class="btn btn-outline" type="button" title="Today's Orders &amp; Sales">
         <span>📋</span>
-        <span class="btn-label">Orders</span>
+        <span class="btn-label">Today</span>
         <span id="todayCountBadge" class="pill-count">0</span>
+      </button>
+      <button id="archiveBtn" class="btn btn-outline" type="button" title="All Orders &amp; Date Filter Archive">
+        <span>🗂️</span>
+        <span class="btn-label">All Orders</span>
       </button>
       <button id="settingsBtn" class="btn btn-outline" type="button" title="Shop Setup, Email &amp; Menu Prices">
         <span>⚙️</span>
@@ -249,15 +253,18 @@
     </div>
   </div>
 
-  <!-- Order History & Daily Sales Modal -->
+  <!-- Today's Orders & Sales Modal -->
   <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
     <div class="modal-card modal-xl">
       <div class="modal-header">
         <div>
-          <h3 id="historyModalTitle">Order History &amp; Sales</h3>
-          <p class="modal-sub">Track pickup status, email all orders, or delete with password</p>
+          <h3 id="historyModalTitle">Today's Orders &amp; Sales</h3>
+          <p class="modal-sub">Showing only today's orders for fast billing • Use All Orders for past dates</p>
         </div>
-        <button class="btn-icon close-modal" data-close="historyModal" type="button" aria-label="Close">✕</button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="openArchiveFromTodayBtn" class="btn btn-soft" type="button">🗂️ Past / All Orders →</button>
+          <button class="btn-icon close-modal" data-close="historyModal" type="button" aria-label="Close">✕</button>
+        </div>
       </div>
       <div class="modal-body">
         <div class="sales-summary-grid" id="salesSummaryGrid"></div>
@@ -270,8 +277,8 @@
             <button type="button" class="filter-tab" data-history-filter="unpaid">💸 Unpaid</button>
           </div>
           <div class="history-export-actions">
-            <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue" type="button">📧 Email All Orders</button>
-            <button id="printAllOrdersBtn" class="btn btn-outline-sm" type="button">🖨️ Print All</button>
+            <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue" type="button">📧 Email Today</button>
+            <button id="printAllOrdersBtn" class="btn btn-outline-sm" type="button">🖨️ Print Today</button>
             <button id="downloadCsvBtn" class="btn btn-outline-sm" type="button">⬇️ CSV</button>
           </div>
         </div>
@@ -279,8 +286,82 @@
         <div id="historyList" class="history-list"></div>
       </div>
       <div class="modal-footer">
-        <button id="clearHistoryBtn" class="btn btn-ghost-danger" type="button">🔒 Clear All History</button>
+        <button id="clearHistoryBtn" class="btn btn-ghost-danger" type="button">🔒 Clear Today's Orders</button>
         <button class="btn btn-outline close-modal" data-close="historyModal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- All Orders Archive Modal (Date Filtered + Paginated for Lakhs of Orders) -->
+  <div id="archiveModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="archiveModalTitle">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="archiveModalTitle">All Orders Archive</h3>
+          <p class="modal-sub">Filter by date range, search bill # or customer, paginated for instant speed</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="archiveModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="archive-presets">
+          <button type="button" class="preset-pill" data-preset="today">Today</button>
+          <button type="button" class="preset-pill" data-preset="yesterday">Yesterday</button>
+          <button type="button" class="preset-pill active" data-preset="7days">Last 7 Days</button>
+          <button type="button" class="preset-pill" data-preset="month">This Month</button>
+          <button type="button" class="preset-pill" data-preset="all">All Time</button>
+        </div>
+
+        <div class="archive-filters-bar">
+          <div class="archive-field">
+            <label for="archiveFromDate">From Date</label>
+            <input id="archiveFromDate" type="date" />
+          </div>
+          <div class="archive-field">
+            <label for="archiveToDate">To Date</label>
+            <input id="archiveToDate" type="date" />
+          </div>
+          <div class="archive-field archive-search-field">
+            <label for="archiveSearchInput">Search Bill / Name / Note</label>
+            <input id="archiveSearchInput" type="search" placeholder="e.g. CC-104 or Rahul..." />
+          </div>
+          <div class="archive-field">
+            <label for="archivePaymentFilter">Payment</label>
+            <select id="archivePaymentFilter">
+              <option value="all">All Payments</option>
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+              <option value="Pending">Unpaid (Pending)</option>
+            </select>
+          </div>
+          <div class="archive-field">
+            <label for="archiveTakenFilter">Pickup</label>
+            <select id="archiveTakenFilter">
+              <option value="all">All Status</option>
+              <option value="waiting">Waiting</option>
+              <option value="taken">Taken</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="archive-meta-strip">
+          <div id="archiveSummaryText" class="archive-summary-text">Loading orders...</div>
+          <div class="history-export-actions">
+            <button id="archiveEmailBtn" class="btn btn-primary-sm-blue" type="button">📧 Email Page</button>
+            <button id="archivePrintBtn" class="btn btn-outline-sm" type="button">🖨️ Print Page</button>
+            <button id="archiveCsvBtn" class="btn btn-outline-sm" type="button">⬇️ CSV</button>
+          </div>
+        </div>
+
+        <div id="archiveList" class="history-list"></div>
+      </div>
+      <div class="modal-footer archive-pagination-footer">
+        <div class="pagination-controls">
+          <button id="archivePrevBtn" class="btn btn-outline" type="button" disabled>← Previous</button>
+          <span id="archivePageIndicator" class="page-indicator">Page 1 of 1</span>
+          <button id="archiveNextBtn" class="btn btn-outline" type="button" disabled>Next →</button>
+        </div>
+        <button class="btn btn-outline close-modal" data-close="archiveModal" type="button">Close</button>
       </div>
     </div>
   </div>

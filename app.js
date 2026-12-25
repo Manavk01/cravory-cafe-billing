@@ -28,7 +28,20 @@
     editingOrderNumber: null,
     dbConnected: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
-    modalSelection: null
+    modalSelection: null,
+    archive: {
+      preset: "7days",
+      fromDate: "",
+      toDate: "",
+      search: "",
+      payment: "all",
+      taken: "all",
+      page: 1,
+      pageSize: 25,
+      totalCount: 0,
+      orders: [],
+      loading: false
+    }
   };
 
   // DOM References
@@ -96,6 +109,22 @@
     printAllOrdersBtn: document.getElementById("printAllOrdersBtn"),
     downloadCsvBtn: document.getElementById("downloadCsvBtn"),
     clearHistoryBtn: document.getElementById("clearHistoryBtn"),
+    archiveBtn: document.getElementById("archiveBtn"),
+    openArchiveFromTodayBtn: document.getElementById("openArchiveFromTodayBtn"),
+    archiveModal: document.getElementById("archiveModal"),
+    archiveFromDate: document.getElementById("archiveFromDate"),
+    archiveToDate: document.getElementById("archiveToDate"),
+    archiveSearchInput: document.getElementById("archiveSearchInput"),
+    archivePaymentFilter: document.getElementById("archivePaymentFilter"),
+    archiveTakenFilter: document.getElementById("archiveTakenFilter"),
+    archiveSummaryText: document.getElementById("archiveSummaryText"),
+    archiveList: document.getElementById("archiveList"),
+    archiveEmailBtn: document.getElementById("archiveEmailBtn"),
+    archivePrintBtn: document.getElementById("archivePrintBtn"),
+    archiveCsvBtn: document.getElementById("archiveCsvBtn"),
+    archivePrevBtn: document.getElementById("archivePrevBtn"),
+    archivePageIndicator: document.getElementById("archivePageIndicator"),
+    archiveNextBtn: document.getElementById("archiveNextBtn"),
     passwordModal: document.getElementById("passwordModal"),
     passwordModalSub: document.getElementById("passwordModalSub"),
     deletePasswordInput: document.getElementById("deletePasswordInput"),
@@ -135,6 +164,25 @@
       : "Saving in browser localStorage (add Supabase keys in Vercel for Cloud DB)";
   }
 
+  function getDayRangeIso(dateStrStart, dateStrEnd) {
+    let startIso = "";
+    let endIso = "";
+    if (dateStrStart) {
+      const [y, m, d] = dateStrStart.split("-").map(Number);
+      startIso = new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
+    }
+    if (dateStrEnd) {
+      const [y, m, d] = dateStrEnd.split("-").map(Number);
+      endIso = new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
+    }
+    return { startIso, endIso };
+  }
+
+  function getTodayRangeIso() {
+    const today = getTodayDateKey();
+    return getDayRangeIso(today, today);
+  }
+
   async function syncFromDatabase(silent = true) {
     if (window.location.protocol === "file:") {
       state.dbConnected = false;
@@ -143,7 +191,9 @@
     }
 
     try {
-      const res = await fetch("/api/db", { cache: "no-store" });
+      const { startIso, endIso } = getTodayRangeIso();
+      const qs = new URLSearchParams({ mode: "today", startIso, endIso });
+      const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
       if (!res.ok) throw new Error("DB endpoint unavailable");
       const data = await res.json();
 
@@ -401,6 +451,7 @@
     }
 
     el.menuGrid.innerHTML = "";
+    const frag = document.createDocumentFragment();
     items.forEach((item) => {
       const qtyInCart = getItemCartQty(item.id);
       const card = document.createElement("article");
@@ -497,8 +548,9 @@
         });
       });
 
-      el.menuGrid.appendChild(card);
+      frag.appendChild(card);
     });
+    el.menuGrid.appendChild(frag);
   }
 
   // --- Cart Logic ---
@@ -890,17 +942,30 @@
     el.todayCountBadge.textContent = todayCount;
   }
 
+  function findOrderEverywhere(orderId, orderNumber) {
+    const match = (o) => (orderId ? o.id === orderId : o.orderNumber === orderNumber);
+    return state.orders.find(match) || state.archive.orders.find(match) || null;
+  }
+
+  function syncOrderUpdateAcrossViews(updatedOrder) {
+    const match = (o) => (updatedOrder.id ? o.id === updatedOrder.id : o.orderNumber === updatedOrder.orderNumber);
+    const idxToday = state.orders.findIndex(match);
+    if (idxToday !== -1) state.orders[idxToday] = updatedOrder;
+    const idxArch = state.archive.orders.findIndex(match);
+    if (idxArch !== -1) state.archive.orders[idxArch] = updatedOrder;
+    saveOrdersToStorage();
+  }
+
   async function markOrderAsPaid(orderId, orderNumber, method) {
-    const order = state.orders.find((o) =>
-      orderId ? o.id === orderId : o.orderNumber === orderNumber
-    );
+    const order = findOrderEverywhere(orderId, orderNumber);
     if (!order) return;
 
     order.paymentMode = method;
     order.editedAt = formatTimestamp(new Date());
     order.billText = formatBillText(order);
-    saveOrdersToStorage();
-    renderHistoryModalContent();
+    syncOrderUpdateAcrossViews(order);
+    if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+    if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
 
     postDbAction({ action: "updateOrder", order }).catch((err) =>
       showToast(`DB sync failed: ${err.message}`)
@@ -910,15 +975,14 @@
   }
 
   function toggleOrderTaken(orderId, orderNumber) {
-    const order = state.orders.find((o) =>
-      orderId ? o.id === orderId : o.orderNumber === orderNumber
-    );
+    const order = findOrderEverywhere(orderId, orderNumber);
     if (!order) return;
 
     order.takenByCustomer = !order.takenByCustomer;
     order.takenAt = order.takenByCustomer ? formatTimestamp(new Date()) : null;
-    saveOrdersToStorage();
-    renderHistoryModalContent();
+    syncOrderUpdateAcrossViews(order);
+    if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+    if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
 
     postDbAction({
       action: "toggleTaken",
@@ -962,9 +1026,10 @@
     if (state.dbConnected) {
       el.confirmDeleteBtn.disabled = true;
       try {
+        const { startIso, endIso } = getTodayRangeIso();
         await postDbAction(
           action.type === "all"
-            ? { action: "clearOrders", password: entered }
+            ? { action: "clearOrders", password: entered, startIso, endIso }
             : { action: "deleteOrder", id: action.id, password: entered }
         );
       } catch (err) {
@@ -981,20 +1046,22 @@
     }
 
     if (action.type === "all") {
-      state.orders = [];
+      state.orders = state.orders.filter((o) => !isOrderToday(o));
       saveOrdersToStorage();
-      showToast("All order history deleted");
+      showToast("Today's orders cleared");
     } else if (action.type === "single") {
-      state.orders = state.orders.filter((o) =>
-        action.id ? o.id !== action.id : o.orderNumber !== action.orderNumber
-      );
+      const keep = (o) => (action.id ? o.id !== action.id : o.orderNumber !== action.orderNumber);
+      state.orders = state.orders.filter(keep);
+      state.archive.orders = state.archive.orders.filter(keep);
+      if (state.archive.totalCount > 0) state.archive.totalCount -= 1;
       saveOrdersToStorage();
       showToast(`Order #${action.orderNumber} deleted`);
     }
 
     state.pendingDeleteAction = null;
     el.passwordModal.classList.add("hidden");
-    renderHistoryModalContent();
+    if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+    if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
   }
 
   function openHistoryModal() {
@@ -1005,18 +1072,102 @@
     }
   }
 
+  function createOrderCardElement(ord) {
+    const isUnpaid = ord.paymentMode === "Pending";
+    const card = document.createElement("div");
+    card.className = `history-card${ord.takenByCustomer ? " is-taken" : ""}${isUnpaid ? " is-unpaid" : ""}`;
+    const summary = (ord.items || [])
+      .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
+      .join(", ");
+
+    const statusBadge = ord.takenByCustomer
+      ? `<span class="status-badge taken">✅ Taken${ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""}</span>`
+      : `<span class="status-badge waiting">⏳ Waiting</span>`;
+
+    const paymentBadge = isUnpaid
+      ? `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`
+      : `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.74rem;padding:3px 9px;">${escapeHtml(ord.paymentMode)}</span>`;
+
+    const collectPayHtml = isUnpaid
+      ? `<div class="collect-pay-bar">
+          <span class="collect-pay-label">Payment received?</span>
+          <button type="button" class="btn btn-collect-pay" data-pay="Cash">💵 Paid Cash</button>
+          <button type="button" class="btn btn-collect-pay" data-pay="UPI">📱 Paid UPI</button>
+          <button type="button" class="btn btn-collect-pay" data-pay="Card">💳 Paid Card</button>
+        </div>`
+      : "";
+
+    const noteHtml = ord.notes
+      ? `<div class="history-note">📝 <strong>Note:</strong> ${escapeHtml(ord.notes)}</div>`
+      : "";
+
+    card.innerHTML = `
+      <div class="history-card-top">
+        <div>
+          <div class="history-bill-title">
+            #${escapeHtml(ord.orderNumber)} • ${escapeHtml(ord.orderType)}${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
+          </div>
+          <div class="history-meta-sub">
+            🕒 ${escapeHtml(ord.timestampText)}${ord.editedAt ? ` • Edited: ${escapeHtml(ord.editedAt)}` : ""}
+          </div>
+        </div>
+        <div class="history-right-badges">
+          ${statusBadge}
+          ${paymentBadge}
+          <span class="history-total-amount">${formatCurrency(ord.total)}</span>
+        </div>
+      </div>
+      <div class="history-items-box">${escapeHtml(summary)}</div>
+      ${noteHtml}
+      ${collectPayHtml}
+      <div class="history-actions">
+        <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
+          ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
+        </button>
+        <button type="button" class="btn btn-edit-order" data-edit>✏️ Edit</button>
+        <button type="button" class="btn btn-print-order" data-print>🖨️ Print</button>
+        <button type="button" class="btn btn-print-order" data-copy>📋 Copy</button>
+        <button type="button" class="btn btn-delete-order" data-delete>🗑️ Delete</button>
+      </div>
+    `;
+
+    card.querySelectorAll("[data-pay]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        markOrderAsPaid(ord.id, ord.orderNumber, btn.dataset.pay);
+      });
+    });
+
+    card.querySelector("[data-toggle-taken]").addEventListener("click", () => {
+      toggleOrderTaken(ord.id, ord.orderNumber);
+    });
+    card.querySelector("[data-edit]").addEventListener("click", () => {
+      startEditingOrder(ord.id, ord.orderNumber);
+    });
+    card.querySelector("[data-print]").addEventListener("click", () => {
+      openReceiptForPrint(formatBillText(ord));
+    });
+    card.querySelector("[data-copy]").addEventListener("click", () => {
+      copyToClipboard(formatBillText(ord));
+    });
+    card.querySelector("[data-delete]").addEventListener("click", () => {
+      requestDeleteWithPassword({ type: "single", id: ord.id, orderNumber: ord.orderNumber });
+    });
+
+    return card;
+  }
+
   function renderHistoryModalContent() {
     const todayOrders = state.orders.filter(isOrderToday);
     const todayTotal = todayOrders.reduce((s, o) => s + (o.total || 0), 0);
-    const waitingCount = state.orders.filter((o) => !o.takenByCustomer).length;
-    const takenCount = state.orders.filter((o) => o.takenByCustomer).length;
+    const waitingCount = todayOrders.filter((o) => !o.takenByCustomer).length;
+    const takenCount = todayOrders.filter((o) => o.takenByCustomer).length;
     const cashTotal = todayOrders
       .filter((o) => o.paymentMode === "Cash")
       .reduce((s, o) => s + (o.total || 0), 0);
     const upiTotal = todayOrders
       .filter((o) => o.paymentMode === "UPI")
       .reduce((s, o) => s + (o.total || 0), 0);
-    const unpaidOrders = state.orders.filter((o) => o.paymentMode === "Pending");
+    const unpaidOrders = todayOrders.filter((o) => o.paymentMode === "Pending");
     const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
     el.salesSummaryGrid.innerHTML = `
@@ -1054,7 +1205,7 @@
       btn.classList.toggle("active", btn.dataset.historyFilter === state.historyFilter);
     });
 
-    const filteredOrders = state.orders.filter((o) => {
+    const filteredOrders = todayOrders.filter((o) => {
       if (state.historyFilter === "waiting") return !o.takenByCustomer;
       if (state.historyFilter === "taken") return Boolean(o.takenByCustomer);
       if (state.historyFilter === "unpaid") return o.paymentMode === "Pending";
@@ -1062,112 +1213,177 @@
     });
 
     if (filteredOrders.length === 0) {
-      el.historyList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">No orders in this view yet.</p>`;
+      el.historyList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">No orders in today's view yet.</p>`;
       return;
     }
 
     el.historyList.innerHTML = "";
-    filteredOrders.forEach((ord) => {
-      const isUnpaid = ord.paymentMode === "Pending";
-      const card = document.createElement("div");
-      card.className = `history-card${ord.takenByCustomer ? " is-taken" : ""}${isUnpaid ? " is-unpaid" : ""}`;
-      const summary = (ord.items || [])
-        .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
-        .join(", ");
-
-      const statusBadge = ord.takenByCustomer
-        ? `<span class="status-badge taken">✅ Taken${ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""}</span>`
-        : `<span class="status-badge waiting">⏳ Waiting</span>`;
-
-      const paymentBadge = isUnpaid
-        ? `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`
-        : `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.74rem;padding:3px 9px;">${escapeHtml(ord.paymentMode)}</span>`;
-
-      const collectPayHtml = isUnpaid
-        ? `<div class="collect-pay-bar">
-            <span class="collect-pay-label">Payment received?</span>
-            <button type="button" class="btn btn-collect-pay" data-pay="Cash">💵 Paid Cash</button>
-            <button type="button" class="btn btn-collect-pay" data-pay="UPI">📱 Paid UPI</button>
-            <button type="button" class="btn btn-collect-pay" data-pay="Card">💳 Paid Card</button>
-          </div>`
-        : "";
-
-      const noteHtml = ord.notes
-        ? `<div class="history-note">📝 <strong>Note:</strong> ${escapeHtml(ord.notes)}</div>`
-        : "";
-
-      card.innerHTML = `
-        <div class="history-card-top">
-          <div>
-            <div class="history-bill-title">
-              #${escapeHtml(ord.orderNumber)} • ${escapeHtml(ord.orderType)}${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
-            </div>
-            <div class="history-meta-sub">
-              🕒 ${escapeHtml(ord.timestampText)}${ord.editedAt ? ` • Edited: ${escapeHtml(ord.editedAt)}` : ""}
-            </div>
-          </div>
-          <div class="history-right-badges">
-            ${statusBadge}
-            ${paymentBadge}
-            <span class="history-total-amount">${formatCurrency(ord.total)}</span>
-          </div>
-        </div>
-        <div class="history-items-box">${escapeHtml(summary)}</div>
-        ${noteHtml}
-        ${collectPayHtml}
-        <div class="history-actions">
-          <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
-            ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
-          </button>
-          <button type="button" class="btn btn-edit-order" data-edit>✏️ Edit</button>
-          <button type="button" class="btn btn-print-order" data-print>🖨️ Print</button>
-          <button type="button" class="btn btn-print-order" data-copy>📋 Copy</button>
-          <button type="button" class="btn btn-delete-order" data-delete>🗑️ Delete</button>
-        </div>
-      `;
-
-      card.querySelectorAll("[data-pay]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          markOrderAsPaid(ord.id, ord.orderNumber, btn.dataset.pay);
-        });
-      });
-
-      card.querySelector("[data-toggle-taken]").addEventListener("click", () => {
-        toggleOrderTaken(ord.id, ord.orderNumber);
-      });
-      card.querySelector("[data-edit]").addEventListener("click", () => {
-        startEditingOrder(ord.id, ord.orderNumber);
-      });
-      card.querySelector("[data-print]").addEventListener("click", () => {
-        openReceiptForPrint(formatBillText(ord));
-      });
-      card.querySelector("[data-copy]").addEventListener("click", () => {
-        copyToClipboard(formatBillText(ord));
-      });
-      card.querySelector("[data-delete]").addEventListener("click", () => {
-        requestDeleteWithPassword({ type: "single", id: ord.id, orderNumber: ord.orderNumber });
-      });
-
-      el.historyList.appendChild(card);
-    });
+    const frag = document.createDocumentFragment();
+    filteredOrders.forEach((ord) => frag.appendChild(createOrderCardElement(ord)));
+    el.historyList.appendChild(frag);
   }
 
-  // --- Email All Previous Orders ---
-  function buildAllOrdersEmailReport() {
+  // --- All Orders Archive (Date Filter + Paginated for Lakh Scale) ---
+  function formatDateInputValue(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function applyArchivePreset(preset) {
+    state.archive.preset = preset;
+    const now = new Date();
+    let from = "";
+    let to = "";
+
+    if (preset === "today") {
+      from = formatDateInputValue(now);
+      to = from;
+    } else if (preset === "yesterday") {
+      const yest = new Date(now);
+      yest.setDate(now.getDate() - 1);
+      from = formatDateInputValue(yest);
+      to = from;
+    } else if (preset === "7days") {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      from = formatDateInputValue(start);
+      to = formatDateInputValue(now);
+    } else if (preset === "month") {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      from = formatDateInputValue(start);
+      to = formatDateInputValue(now);
+    } else {
+      from = "";
+      to = "";
+    }
+
+    state.archive.fromDate = from;
+    state.archive.toDate = to;
+    el.archiveFromDate.value = from;
+    el.archiveToDate.value = to;
+
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.preset === preset);
+    });
+
+    loadArchivePage(1);
+  }
+
+  function openArchiveModal() {
+    el.archiveModal.classList.remove("hidden");
+    if (!state.archive.fromDate && !state.archive.toDate && state.archive.preset === "7days") {
+      applyArchivePreset("7days");
+    } else {
+      loadArchivePage(state.archive.page || 1);
+    }
+  }
+
+  async function loadArchivePage(page = 1) {
+    state.archive.page = Math.max(1, page);
+    state.archive.fromDate = el.archiveFromDate.value;
+    state.archive.toDate = el.archiveToDate.value;
+    state.archive.search = el.archiveSearchInput.value.trim();
+    state.archive.payment = el.archivePaymentFilter.value;
+    state.archive.taken = el.archiveTakenFilter.value;
+
+    el.archiveSummaryText.textContent = "Loading orders...";
+    el.archiveList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">Loading...</p>`;
+
+    const { startIso, endIso } = getDayRangeIso(state.archive.fromDate, state.archive.toDate);
+
+    if (state.dbConnected) {
+      try {
+        const qs = new URLSearchParams({
+          mode: "archive",
+          page: String(state.archive.page),
+          pageSize: String(state.archive.pageSize)
+        });
+        if (startIso) qs.set("startIso", startIso);
+        if (endIso) qs.set("endIso", endIso);
+        if (state.archive.search) qs.set("search", state.archive.search);
+        if (state.archive.payment !== "all") qs.set("payment", state.archive.payment);
+        if (state.archive.taken !== "all") qs.set("taken", state.archive.taken);
+
+        const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Failed to load archive");
+
+        state.archive.orders = data.orders || [];
+        state.archive.totalCount = Number(data.totalCount) || 0;
+        renderArchiveList();
+        return;
+      } catch (err) {
+        showToast(`Archive load error: ${err.message}`);
+      }
+    }
+
+    // Local fallback filtering + pagination
+    const qLower = state.archive.search.toLowerCase();
+    const startMs = startIso ? new Date(startIso).getTime() : null;
+    const endMs = endIso ? new Date(endIso).getTime() : null;
+
+    const matching = state.orders.filter((o) => {
+      const t = o.timestampIso ? new Date(o.timestampIso).getTime() : 0;
+      if (startMs && t < startMs) return false;
+      if (endMs && t > endMs) return false;
+      if (state.archive.payment !== "all" && o.paymentMode !== state.archive.payment) return false;
+      if (state.archive.taken === "waiting" && o.takenByCustomer) return false;
+      if (state.archive.taken === "taken" && !o.takenByCustomer) return false;
+      if (qLower) {
+        const hay = `${o.orderNumber} ${o.customerName || ""} ${o.customerPhone || ""} ${o.notes || ""}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+
+    state.archive.totalCount = matching.length;
+    const startIdx = (state.archive.page - 1) * state.archive.pageSize;
+    state.archive.orders = matching.slice(startIdx, startIdx + state.archive.pageSize);
+    renderArchiveList();
+  }
+
+  function renderArchiveList() {
+    const { page, pageSize, totalCount, orders } = state.archive;
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    const pageSum = orders.reduce((s, o) => s + (o.total || 0), 0);
+
+    if (totalCount === 0) {
+      el.archiveSummaryText.textContent = "0 matching orders found";
+      el.archiveList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">No orders match this date or filter.</p>`;
+    } else {
+      const fromIdx = (page - 1) * pageSize + 1;
+      const toIdx = fromIdx + orders.length - 1;
+      el.archiveSummaryText.textContent = `Showing ${fromIdx}–${toIdx} of ${totalCount.toLocaleString("en-IN")} orders • Page Total: ${formatCurrency(pageSum)}`;
+
+      el.archiveList.innerHTML = "";
+      const frag = document.createDocumentFragment();
+      orders.forEach((ord) => frag.appendChild(createOrderCardElement(ord)));
+      el.archiveList.appendChild(frag);
+    }
+
+    el.archivePageIndicator.textContent = `Page ${page} of ${totalPages}`;
+    el.archivePrevBtn.disabled = page <= 1;
+    el.archiveNextBtn.disabled = page >= totalPages;
+  }
+
+  // --- Email & CSV Export Helpers ---
+  function buildOrdersEmailReport(ordersList, titleLabel = "TODAY'S ORDERS REPORT") {
     const shop = state.settings.shopName || "CRAVORY CAFE";
-    const totalSales = state.orders.reduce((s, o) => s + (o.total || 0), 0);
-    const takenCount = state.orders.filter((o) => o.takenByCustomer).length;
-    const waitingCount = state.orders.length - takenCount;
+    const totalSales = ordersList.reduce((s, o) => s + (o.total || 0), 0);
+    const takenCount = ordersList.filter((o) => o.takenByCustomer).length;
+    const waitingCount = ordersList.length - takenCount;
 
     const lines = [];
-    lines.push(`${shop} - ALL ORDERS REPORT`);
+    lines.push(`${shop} - ${titleLabel}`);
     lines.push(`Generated At: ${formatTimestamp(new Date())}`);
-    lines.push(`Total Orders: ${state.orders.length} (Taken: ${takenCount}, Waiting: ${waitingCount})`);
+    lines.push(`Total Orders: ${ordersList.length} (Taken: ${takenCount}, Waiting: ${waitingCount})`);
     lines.push(`Total Revenue: Rs.${totalSales}`);
     lines.push(`========================================`);
     lines.push("");
 
-    state.orders.forEach((ord, idx) => {
+    ordersList.forEach((ord, idx) => {
       const itemsText = (ord.items || [])
         .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""} [Rs.${i.unitPrice * i.qty}]`)
         .join(", ");
@@ -1186,20 +1402,19 @@
     return lines.join("\n");
   }
 
-  async function triggerEmailAllOrders() {
-    if (state.orders.length === 0) {
+  async function triggerEmailOrders(ordersList, titleLabel = "TODAY'S ORDERS REPORT") {
+    if (!ordersList || ordersList.length === 0) {
       showToast("No saved orders to email yet!");
       return;
     }
 
-    const reportText = buildAllOrdersEmailReport();
-    const subject = `${state.settings.shopName || "Cravory Cafe"} - Orders Report (${state.orders.length} Orders)`;
+    const reportText = buildOrdersEmailReport(ordersList, titleLabel);
+    const subject = `${state.settings.shopName || "Cravory Cafe"} - ${titleLabel} (${ordersList.length} Orders)`;
     const web3Key = (state.settings.web3formsKey || "").trim();
     const ownerEmail = (state.settings.ownerEmail || "").trim();
 
-    // 1. Direct background email via Web3Forms if configured
     if (web3Key) {
-      const btns = [el.emailOrdersTopBtn, el.emailAllOrdersBtn];
+      const btns = [el.emailOrdersTopBtn, el.emailAllOrdersBtn, el.archiveEmailBtn].filter(Boolean);
       btns.forEach((b) => (b.disabled = true));
       showToast("Sending email report...");
 
@@ -1220,7 +1435,7 @@
         });
         const data = await res.json();
         if (res.ok && data.success) {
-          showToast(`📧 Email sent with all ${state.orders.length} orders!`);
+          showToast(`📧 Email sent with ${ordersList.length} orders!`);
           return;
         }
         throw new Error(data.message || "Email failed");
@@ -1232,7 +1447,6 @@
       return;
     }
 
-    // 2. Fallback: Open email app pre-filled (mailto:) + copy full report to clipboard
     if (!ownerEmail) {
       showToast("Add your Email (and optional Web3Forms Key) in Menu / Setup!");
       openSettingsModal();
@@ -1253,8 +1467,8 @@
     showToast("📧 Email app opened! Full report also copied to clipboard.");
   }
 
-  function downloadOrdersCsv() {
-    if (state.orders.length === 0) {
+  function downloadOrdersCsv(ordersList, filePrefix = "cravory-orders") {
+    if (!ordersList || ordersList.length === 0) {
       showToast("No orders to export yet!");
       return;
     }
@@ -1276,7 +1490,7 @@
 
     const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
 
-    const rows = state.orders.map((o) => {
+    const rows = ordersList.map((o) => {
       const itemsSummary = (o.items || [])
         .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
         .join("; ");
@@ -1303,7 +1517,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `cravory-orders-${getTodayDateKey()}.csv`;
+    link.download = `${filePrefix}-${getTodayDateKey()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1452,10 +1666,12 @@
 
   // --- Event Listeners ---
   function bindEvents() {
+    let searchTimer = null;
     el.searchInput.addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
       el.clearSearchBtn.classList.toggle("hidden", !state.searchQuery);
-      renderMenu();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderMenu, 90);
     });
 
     el.clearSearchBtn.addEventListener("click", () => {
@@ -1575,16 +1791,71 @@
 
     // History, Filter, Email & Password Delete
     el.historyBtn.addEventListener("click", openHistoryModal);
-    el.emailOrdersTopBtn.addEventListener("click", triggerEmailAllOrders);
-    el.emailAllOrdersBtn.addEventListener("click", triggerEmailAllOrders);
+    el.archiveBtn.addEventListener("click", openArchiveModal);
+    el.openArchiveFromTodayBtn.addEventListener("click", () => {
+      el.historyModal.classList.add("hidden");
+      openArchiveModal();
+    });
+
+    el.emailOrdersTopBtn.addEventListener("click", () => {
+      triggerEmailOrders(state.orders.filter(isOrderToday), "TODAY'S ORDERS REPORT");
+    });
+    el.emailAllOrdersBtn.addEventListener("click", () => {
+      triggerEmailOrders(state.orders.filter(isOrderToday), "TODAY'S ORDERS REPORT");
+    });
     el.printAllOrdersBtn.addEventListener("click", () => {
-      if (state.orders.length === 0) {
-        showToast("No saved orders to print yet!");
+      const todayList = state.orders.filter(isOrderToday);
+      if (todayList.length === 0) {
+        showToast("No saved orders today to print yet!");
         return;
       }
-      openReceiptForPrint(buildAllOrdersEmailReport());
+      openReceiptForPrint(buildOrdersEmailReport(todayList, "TODAY'S ORDERS REPORT"));
     });
-    el.downloadCsvBtn.addEventListener("click", downloadOrdersCsv);
+    el.downloadCsvBtn.addEventListener("click", () => {
+      downloadOrdersCsv(state.orders.filter(isOrderToday), "cravory-today-orders");
+    });
+
+    // Archive modal filters, pagination & exports
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => applyArchivePreset(btn.dataset.preset));
+    });
+
+    const onCustomDateChange = () => {
+      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+      loadArchivePage(1);
+    };
+    el.archiveFromDate.addEventListener("change", onCustomDateChange);
+    el.archiveToDate.addEventListener("change", onCustomDateChange);
+    el.archivePaymentFilter.addEventListener("change", () => loadArchivePage(1));
+    el.archiveTakenFilter.addEventListener("change", () => loadArchivePage(1));
+
+    let archiveSearchTimer = null;
+    el.archiveSearchInput.addEventListener("input", () => {
+      clearTimeout(archiveSearchTimer);
+      archiveSearchTimer = setTimeout(() => loadArchivePage(1), 280);
+    });
+
+    el.archivePrevBtn.addEventListener("click", () => {
+      if (state.archive.page > 1) loadArchivePage(state.archive.page - 1);
+    });
+    el.archiveNextBtn.addEventListener("click", () => {
+      loadArchivePage(state.archive.page + 1);
+    });
+    el.archiveEmailBtn.addEventListener("click", () => {
+      triggerEmailOrders(state.archive.orders, `ARCHIVE ORDERS (PAGE ${state.archive.page})`);
+    });
+    el.archivePrintBtn.addEventListener("click", () => {
+      if (state.archive.orders.length === 0) {
+        showToast("No orders on this page to print!");
+        return;
+      }
+      openReceiptForPrint(
+        buildOrdersEmailReport(state.archive.orders, `ARCHIVE ORDERS (PAGE ${state.archive.page})`)
+      );
+    });
+    el.archiveCsvBtn.addEventListener("click", () => {
+      downloadOrdersCsv(state.archive.orders, `cravory-archive-page-${state.archive.page}`);
+    });
 
     document.querySelectorAll("[data-history-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1594,8 +1865,8 @@
     });
 
     el.clearHistoryBtn.addEventListener("click", () => {
-      if (state.orders.length === 0) {
-        showToast("Order history is already empty");
+      if (state.orders.filter(isOrderToday).length === 0) {
+        showToast("Today's orders are already empty");
         return;
       }
       requestDeleteWithPassword({ type: "all" });
