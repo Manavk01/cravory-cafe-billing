@@ -1,0 +1,238 @@
+// Vercel Serverless Function: Cloud Database API (Supabase PostgreSQL REST)
+// Uses Vercel Environment Variables:
+//   SUPABASE_URL
+//   SUPABASE_KEY  (use service_role key or anon key from Supabase -> Project Settings -> API)
+
+const DEFAULT_DELETE_PASSWORD = "1234";
+
+function getDbConfig() {
+  const url = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const key = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ""
+  ).trim();
+  return { url, key, configured: Boolean(url && key) };
+}
+
+async function sbFetch(path, options = {}) {
+  const { url, key } = getDbConfig();
+  const isLegacyJwt = key.startsWith("eyJ");
+  const headers = {
+    apikey: key,
+    ...(isLegacyJwt ? { Authorization: `Bearer ${key}` } : {}),
+    "Content-Type": "application/json",
+    ...(options.headers || {})
+  };
+
+  const res = await fetch(`${url}/rest/v1/${path}`, {
+    ...options,
+    headers
+  });
+
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch (_) {
+    data = text;
+  }
+
+  if (!res.ok) {
+    const msg =
+      (data && (data.message || data.hint || data.error_description)) ||
+      `Supabase error (${res.status})`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function rowToOrder(row) {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    timestampIso: row.timestamp_iso,
+    timestampText: row.timestamp_text,
+    editedAt: row.edited_at || null,
+    shopName: row.shop_name,
+    orderType: row.order_type,
+    customerName: row.customer_name || "",
+    customerPhone: row.customer_phone || "",
+    paymentMode: row.payment_mode,
+    notes: row.notes || "",
+    takenByCustomer: Boolean(row.taken_by_customer),
+    takenAt: row.taken_at || null,
+    items: Array.isArray(row.items) ? row.items : [],
+    totalQty: Number(row.total_qty) || 0,
+    subtotal: Number(row.subtotal) || 0,
+    discount: Number(row.discount) || 0,
+    total: Number(row.total) || 0,
+    billText: row.bill_text || ""
+  };
+}
+
+function orderToRow(ord) {
+  return {
+    id: ord.id,
+    order_number: ord.orderNumber,
+    timestamp_iso: ord.timestampIso,
+    timestamp_text: ord.timestampText,
+    edited_at: ord.editedAt || null,
+    shop_name: ord.shopName || "CRAVORY CAFE",
+    order_type: ord.orderType || "Dine-In",
+    customer_name: ord.customerName || "",
+    customer_phone: ord.customerPhone || "",
+    payment_mode: ord.paymentMode || "Cash",
+    notes: ord.notes || "",
+    taken_by_customer: Boolean(ord.takenByCustomer),
+    taken_at: ord.takenAt || null,
+    items: ord.items || [],
+    total_qty: Number(ord.totalQty) || 0,
+    subtotal: Number(ord.subtotal) || 0,
+    discount: Number(ord.discount) || 0,
+    total: Number(ord.total) || 0,
+    bill_text: ord.billText || ""
+  };
+}
+
+async function getConfigRow() {
+  const rows = await sbFetch("app_config?id=eq.default&select=*");
+  if (Array.isArray(rows) && rows.length > 0) return rows[0];
+  return {
+    id: "default",
+    settings: {
+      shopName: "CRAVORY CAFE",
+      ownerEmail: "",
+      web3formsKey: "",
+      deletePassword: DEFAULT_DELETE_PASSWORD
+    },
+    menu_overrides: {},
+    seq_state: {}
+  };
+}
+
+module.exports = async function handler(req, res) {
+  const cfg = getDbConfig();
+  if (!cfg.configured) {
+    return res.status(200).json({ ok: true, configured: false });
+  }
+
+  try {
+    if (req.method === "GET") {
+      const [orderRows, configRow] = await Promise.all([
+        sbFetch("orders?select=*&order=created_at.desc&limit=500"),
+        getConfigRow()
+      ]);
+
+      return res.status(200).json({
+        ok: true,
+        configured: true,
+        orders: Array.isArray(orderRows) ? orderRows.map(rowToOrder) : [],
+        settings: configRow.settings || {},
+        menuOverrides: configRow.menu_overrides || {},
+        seqState: configRow.seq_state || {}
+      });
+    }
+
+    if (req.method !== "POST") {
+      return res.status(405).json({ ok: false, error: "Method not allowed" });
+    }
+
+    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
+    const { action } = body;
+
+    if (action === "createOrder") {
+      const { order, seqState } = body;
+      if (!order || !order.id) {
+        return res.status(400).json({ ok: false, error: "Order payload is required." });
+      }
+      await sbFetch("orders", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(orderToRow(order))
+      });
+      if (seqState) {
+        await sbFetch("app_config?id=eq.default", {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ seq_state: seqState, updated_at: new Date().toISOString() })
+        });
+      }
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === "updateOrder") {
+      const { order } = body;
+      if (!order || !order.id) {
+        return res.status(400).json({ ok: false, error: "Order ID is required." });
+      }
+      await sbFetch(`orders?id=eq.${encodeURIComponent(order.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(orderToRow(order))
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === "toggleTaken") {
+      const { id, takenByCustomer, takenAt } = body;
+      if (!id) {
+        return res.status(400).json({ ok: false, error: "Order ID is required." });
+      }
+      await sbFetch(`orders?id=eq.${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          taken_by_customer: Boolean(takenByCustomer),
+          taken_at: takenAt || null
+        })
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === "deleteOrder") {
+      const { id, password } = body;
+      const configRow = await getConfigRow();
+      const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_DELETE_PASSWORD;
+      if (password !== expected) {
+        return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
+      }
+      await sbFetch(`orders?id=eq.${encodeURIComponent(id)}`, {
+        method: "DELETE"
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === "clearOrders") {
+      const { password } = body;
+      const configRow = await getConfigRow();
+      const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_DELETE_PASSWORD;
+      if (password !== expected) {
+        return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
+      }
+      await sbFetch("orders?id=neq.__none__", {
+        method: "DELETE"
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === "saveConfig") {
+      const { settings, menuOverrides } = body;
+      const patch = { updated_at: new Date().toISOString() };
+      if (settings !== undefined) patch.settings = settings;
+      if (menuOverrides !== undefined) patch.menu_overrides = menuOverrides;
+
+      await sbFetch("app_config?id=eq.default", {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(patch)
+      });
+      return res.status(200).json({ ok: true });
+    }
+
+    return res.status(400).json({ ok: false, error: "Unknown action." });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message || "Database request failed." });
+  }
+};

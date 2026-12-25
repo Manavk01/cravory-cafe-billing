@@ -24,8 +24,10 @@
     orders: loadOrders(),
     orderSeq: loadOrderSeq(),
     historyFilter: "all",
+    editingOrderId: null,
     editingOrderNumber: null,
-    pendingDeleteAction: null, // { type: 'single', orderNumber } | { type: 'all' }
+    dbConnected: false,
+    pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
     modalSelection: null
   };
 
@@ -66,6 +68,8 @@
     closeMobileBillBtn: document.getElementById("closeMobileBillBtn"),
     closeDrawerHandle: document.getElementById("closeDrawerHandle"),
     todayCountBadge: document.getElementById("todayCountBadge"),
+    dbStatusBadge: document.getElementById("dbStatusBadge"),
+    dbStatusText: document.getElementById("dbStatusText"),
     emailOrdersTopBtn: document.getElementById("emailOrdersTopBtn"),
     historyBtn: document.getElementById("historyBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
@@ -116,6 +120,101 @@
     renderCart();
     updateHistoryBadge();
     bindEvents();
+    syncFromDatabase();
+  }
+
+  // --- Cloud Database Sync (Supabase via /api/db) ---
+  function updateDbBadge() {
+    if (!el.dbStatusBadge) return;
+    el.dbStatusBadge.classList.toggle("cloud", state.dbConnected);
+    el.dbStatusBadge.classList.toggle("local", !state.dbConnected);
+    el.dbStatusText.textContent = state.dbConnected ? "Cloud DB" : "Local";
+    el.dbStatusBadge.title = state.dbConnected
+      ? "Synced with Supabase Cloud Database"
+      : "Saving in browser localStorage (add Supabase keys in Vercel for Cloud DB)";
+  }
+
+  async function syncFromDatabase(silent = true) {
+    if (window.location.protocol === "file:") {
+      state.dbConnected = false;
+      updateDbBadge();
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/db", { cache: "no-store" });
+      if (!res.ok) throw new Error("DB endpoint unavailable");
+      const data = await res.json();
+
+      if (!data.configured) {
+        state.dbConnected = false;
+        updateDbBadge();
+        return;
+      }
+
+      state.dbConnected = true;
+      updateDbBadge();
+
+      if (Array.isArray(data.orders)) {
+        state.orders = data.orders.map((o) => ({
+          ...o,
+          id: o.id || `${o.orderNumber}_${o.timestampIso || Date.now()}`,
+          takenByCustomer: Boolean(o.takenByCustomer),
+          takenAt: o.takenAt || null
+        }));
+        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(state.orders));
+        updateHistoryBadge();
+      }
+
+      if (data.settings && typeof data.settings === "object") {
+        state.settings = {
+          shopName: data.settings.shopName || state.settings.shopName || window.CRAVORY_CONFIG.shopName,
+          ownerEmail: data.settings.ownerEmail ?? state.settings.ownerEmail ?? "",
+          web3formsKey: data.settings.web3formsKey ?? state.settings.web3formsKey ?? "",
+          deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD
+        };
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+      }
+
+      if (data.menuOverrides && typeof data.menuOverrides === "object") {
+        localStorage.setItem(STORAGE_KEYS.MENU_OVERRIDES, JSON.stringify(data.menuOverrides));
+        state.menu = buildMenuWithOverrides();
+        renderMenu();
+      }
+
+      const todayKey = getTodayDateKey();
+      if (data.seqState && data.seqState.dateKey === todayKey && Number.isFinite(data.seqState.seq)) {
+        if (data.seqState.seq > state.orderSeq.seq) {
+          state.orderSeq = data.seqState;
+          saveOrderSeq();
+        }
+      }
+
+      renderCart();
+      if (!el.historyModal.classList.contains("hidden")) {
+        renderHistoryModalContent();
+      }
+    } catch (err) {
+      state.dbConnected = false;
+      updateDbBadge();
+      if (!silent) showToast(`DB sync warning: ${err.message}`);
+    }
+  }
+
+  async function postDbAction(payload) {
+    if (!state.dbConnected) return { ok: true, localOnly: true };
+    const res = await fetch("/api/db", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const err = new Error(data.error || "Database sync failed");
+      err.wrongPassword = Boolean(data.wrongPassword);
+      throw err;
+    }
+    return data;
   }
 
   // --- Storage Helpers ---
@@ -609,6 +708,9 @@
     }
 
     return {
+      id: existingOrder
+        ? existingOrder.id || `${existingOrder.orderNumber}_${existingOrder.timestampIso || Date.now()}`
+        : `${getTodayDateKey()}_${getCurrentBillNumber()}_${Date.now()}`,
       orderNumber: existingOrder ? existingOrder.orderNumber : getCurrentBillNumber(),
       timestampIso: existingOrder ? existingOrder.timestampIso : timestampDate.toISOString(),
       timestampText: existingOrder ? existingOrder.timestampText : ts,
@@ -664,11 +766,13 @@
     return lines.join("\n");
   }
 
-  function saveCurrentOrder() {
+  async function saveCurrentOrder() {
     if (state.cart.length === 0) return;
 
     if (state.editingOrderNumber) {
-      const idx = state.orders.findIndex((o) => o.orderNumber === state.editingOrderNumber);
+      const idx = state.orders.findIndex((o) =>
+        state.editingOrderId ? o.id === state.editingOrderId : o.orderNumber === state.editingOrderNumber
+      );
       if (idx !== -1) {
         const updatedBill = buildBillData(new Date(), state.orders[idx]);
         updatedBill.billText = formatBillText(updatedBill);
@@ -679,8 +783,12 @@
         el.previewModal.classList.add("hidden");
         el.billPanel.classList.remove("mobile-open");
         showToast(`💾 Order #${editedNum} updated!`);
+        postDbAction({ action: "updateOrder", order: updatedBill }).catch((err) =>
+          showToast(`DB sync failed: ${err.message}`)
+        );
         return;
       }
+      state.editingOrderId = null;
       state.editingOrderNumber = null;
     }
 
@@ -697,12 +805,19 @@
     el.previewModal.classList.add("hidden");
     el.billPanel.classList.remove("mobile-open");
     showToast(`✅ Order #${bill.orderNumber} saved to Order History!`);
+
+    postDbAction({ action: "createOrder", order: bill, seqState: state.orderSeq }).catch((err) =>
+      showToast(`DB save failed: ${err.message}`)
+    );
   }
 
-  function startEditingOrder(orderNumber) {
-    const order = state.orders.find((o) => o.orderNumber === orderNumber);
+  function startEditingOrder(orderId, orderNumber) {
+    const order = state.orders.find((o) =>
+      orderId ? o.id === orderId : o.orderNumber === orderNumber
+    );
     if (!order) return;
 
+    state.editingOrderId = order.id || null;
     state.editingOrderNumber = order.orderNumber;
     state.cart = (order.items || []).map((item) => ({
       ...item,
@@ -733,6 +848,7 @@
   }
 
   function resetCurrentOrder() {
+    state.editingOrderId = null;
     state.editingOrderNumber = null;
     state.cart = [];
     state.discount = 0;
@@ -754,14 +870,23 @@
     el.todayCountBadge.textContent = todayCount;
   }
 
-  function toggleOrderTaken(orderNumber) {
-    const order = state.orders.find((o) => o.orderNumber === orderNumber);
+  function toggleOrderTaken(orderId, orderNumber) {
+    const order = state.orders.find((o) =>
+      orderId ? o.id === orderId : o.orderNumber === orderNumber
+    );
     if (!order) return;
 
     order.takenByCustomer = !order.takenByCustomer;
     order.takenAt = order.takenByCustomer ? formatTimestamp(new Date()) : null;
     saveOrdersToStorage();
     renderHistoryModalContent();
+
+    postDbAction({
+      action: "toggleTaken",
+      id: order.id,
+      takenByCustomer: order.takenByCustomer,
+      takenAt: order.takenAt
+    }).catch((err) => showToast(`DB sync failed: ${err.message}`));
 
     showToast(
       order.takenByCustomer
@@ -782,11 +907,11 @@
     setTimeout(() => el.deletePasswordInput.focus(), 50);
   }
 
-  function executeConfirmedDelete() {
+  async function executeConfirmedDelete() {
     const entered = el.deletePasswordInput.value;
     const expected = state.settings.deletePassword || DEFAULT_DELETE_PASSWORD;
 
-    if (entered !== expected) {
+    if (!state.dbConnected && entered !== expected) {
       el.passwordErrorText.classList.remove("hidden");
       el.deletePasswordInput.select();
       return;
@@ -795,12 +920,35 @@
     const action = state.pendingDeleteAction;
     if (!action) return;
 
+    if (state.dbConnected) {
+      el.confirmDeleteBtn.disabled = true;
+      try {
+        await postDbAction(
+          action.type === "all"
+            ? { action: "clearOrders", password: entered }
+            : { action: "deleteOrder", id: action.id, password: entered }
+        );
+      } catch (err) {
+        el.confirmDeleteBtn.disabled = false;
+        if (err.wrongPassword) {
+          el.passwordErrorText.classList.remove("hidden");
+          el.deletePasswordInput.select();
+        } else {
+          showToast(`DB delete failed: ${err.message}`);
+        }
+        return;
+      }
+      el.confirmDeleteBtn.disabled = false;
+    }
+
     if (action.type === "all") {
       state.orders = [];
       saveOrdersToStorage();
       showToast("All order history deleted");
     } else if (action.type === "single") {
-      state.orders = state.orders.filter((o) => o.orderNumber !== action.orderNumber);
+      state.orders = state.orders.filter((o) =>
+        action.id ? o.id !== action.id : o.orderNumber !== action.orderNumber
+      );
       saveOrdersToStorage();
       showToast(`Order #${action.orderNumber} deleted`);
     }
@@ -813,6 +961,9 @@
   function openHistoryModal() {
     renderHistoryModalContent();
     el.historyModal.classList.remove("hidden");
+    if (state.dbConnected) {
+      syncFromDatabase(true);
+    }
   }
 
   function renderHistoryModalContent() {
@@ -903,16 +1054,16 @@
       `;
 
       card.querySelector("[data-toggle-taken]").addEventListener("click", () => {
-        toggleOrderTaken(ord.orderNumber);
+        toggleOrderTaken(ord.id, ord.orderNumber);
       });
       card.querySelector("[data-edit]").addEventListener("click", () => {
-        startEditingOrder(ord.orderNumber);
+        startEditingOrder(ord.id, ord.orderNumber);
       });
       card.querySelector("[data-copy]").addEventListener("click", () => {
         copyToClipboard(formatBillText(ord));
       });
       card.querySelector("[data-delete]").addEventListener("click", () => {
-        requestDeleteWithPassword({ type: "single", orderNumber: ord.orderNumber });
+        requestDeleteWithPassword({ type: "single", id: ord.id, orderNumber: ord.orderNumber });
       });
 
       el.historyList.appendChild(card);
@@ -1170,6 +1321,12 @@
     renderMenu();
     el.settingsModal.classList.add("hidden");
     showToast("Shop settings & menu prices saved!");
+
+    postDbAction({
+      action: "saveConfig",
+      settings: state.settings,
+      menuOverrides: overrides
+    }).catch((err) => showToast(`DB config sync failed: ${err.message}`));
   }
 
   // --- Utilities ---
@@ -1368,6 +1525,7 @@
       renderMenuEditor();
       renderMenu();
       showToast("Menu prices reset to default");
+      postDbAction({ action: "saveConfig", menuOverrides: {} }).catch(() => {});
     });
 
     // Close modal buttons & backdrop clicks
