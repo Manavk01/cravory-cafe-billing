@@ -877,6 +877,25 @@
     el.todayCountBadge.textContent = todayCount;
   }
 
+  async function markOrderAsPaid(orderId, orderNumber, method) {
+    const order = state.orders.find((o) =>
+      orderId ? o.id === orderId : o.orderNumber === orderNumber
+    );
+    if (!order) return;
+
+    order.paymentMode = method;
+    order.editedAt = formatTimestamp(new Date());
+    order.billText = formatBillText(order);
+    saveOrdersToStorage();
+    renderHistoryModalContent();
+
+    postDbAction({ action: "updateOrder", order }).catch((err) =>
+      showToast(`DB sync failed: ${err.message}`)
+    );
+
+    showToast(`💰 #${order.orderNumber} marked Paid via ${method}!`);
+  }
+
   function toggleOrderTaken(orderId, orderNumber) {
     const order = state.orders.find((o) =>
       orderId ? o.id === orderId : o.orderNumber === orderNumber
@@ -987,6 +1006,8 @@
     const upiTotal = todayOrders
       .filter((o) => o.paymentMode === "UPI")
       .reduce((s, o) => s + (o.total || 0), 0);
+    const unpaidOrders = state.orders.filter((o) => o.paymentMode === "Pending");
+    const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
     el.salesSummaryGrid.innerHTML = `
       <div class="stat-card">
@@ -997,13 +1018,25 @@
         <div class="stat-label">Today's Sales</div>
         <div class="stat-value">${formatCurrency(todayTotal)}</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Waiting / Taken</div>
-        <div class="stat-value">${waitingCount} / ${takenCount}</div>
+      <div class="stat-card stat-waiting">
+        <div class="stat-label">⏳ Waiting</div>
+        <div class="stat-value">${waitingCount}</div>
+      </div>
+      <div class="stat-card stat-taken">
+        <div class="stat-label">✅ Taken</div>
+        <div class="stat-value">${takenCount}</div>
+      </div>
+      <div class="stat-card stat-unpaid">
+        <div class="stat-label">💸 Unpaid (${unpaidOrders.length})</div>
+        <div class="stat-value">${formatCurrency(unpaidTotal)}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Cash / UPI</div>
-        <div class="stat-value" style="font-size:0.95rem;">${formatCurrency(cashTotal)} / ${formatCurrency(upiTotal)}</div>
+        <div class="stat-label">💵 Cash Today</div>
+        <div class="stat-value">${formatCurrency(cashTotal)}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">📱 UPI Today</div>
+        <div class="stat-value">${formatCurrency(upiTotal)}</div>
       </div>
     `;
 
@@ -1014,6 +1047,7 @@
     const filteredOrders = state.orders.filter((o) => {
       if (state.historyFilter === "waiting") return !o.takenByCustomer;
       if (state.historyFilter === "taken") return Boolean(o.takenByCustomer);
+      if (state.historyFilter === "unpaid") return o.paymentMode === "Pending";
       return true;
     });
 
@@ -1024,15 +1058,29 @@
 
     el.historyList.innerHTML = "";
     filteredOrders.forEach((ord) => {
+      const isUnpaid = ord.paymentMode === "Pending";
       const card = document.createElement("div");
-      card.className = `history-card${ord.takenByCustomer ? " is-taken" : ""}`;
+      card.className = `history-card${ord.takenByCustomer ? " is-taken" : ""}${isUnpaid ? " is-unpaid" : ""}`;
       const summary = (ord.items || [])
         .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
         .join(", ");
 
       const statusBadge = ord.takenByCustomer
-        ? `<span class="status-badge taken">✅ Taken by Customer${ord.takenAt ? ` • ${escapeHtml(ord.takenAt)}` : ""}</span>`
-        : `<span class="status-badge waiting">⏳ Waiting for Customer</span>`;
+        ? `<span class="status-badge taken">✅ Taken${ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""}</span>`
+        : `<span class="status-badge waiting">⏳ Waiting</span>`;
+
+      const paymentBadge = isUnpaid
+        ? `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`
+        : `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.74rem;padding:3px 9px;">${escapeHtml(ord.paymentMode)}</span>`;
+
+      const collectPayHtml = isUnpaid
+        ? `<div class="collect-pay-bar">
+            <span class="collect-pay-label">Payment received?</span>
+            <button type="button" class="btn btn-collect-pay" data-pay="Cash">💵 Paid Cash</button>
+            <button type="button" class="btn btn-collect-pay" data-pay="UPI">📱 Paid UPI</button>
+            <button type="button" class="btn btn-collect-pay" data-pay="Card">💳 Paid Card</button>
+          </div>`
+        : "";
 
       const noteHtml = ord.notes
         ? `<div class="history-note">📝 <strong>Note:</strong> ${escapeHtml(ord.notes)}</div>`
@@ -1050,12 +1098,13 @@
           </div>
           <div class="history-right-badges">
             ${statusBadge}
-            <span class="card-cat-tag" style="margin-bottom:0;font-size:0.76rem;padding:4px 10px;">${escapeHtml(ord.paymentMode)}</span>
+            ${paymentBadge}
             <span class="history-total-amount">${formatCurrency(ord.total)}</span>
           </div>
         </div>
         <div class="history-items-box">${escapeHtml(summary)}</div>
         ${noteHtml}
+        ${collectPayHtml}
         <div class="history-actions">
           <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
             ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
@@ -1066,6 +1115,12 @@
           <button type="button" class="btn btn-delete-order" data-delete>🗑️ Delete</button>
         </div>
       `;
+
+      card.querySelectorAll("[data-pay]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          markOrderAsPaid(ord.id, ord.orderNumber, btn.dataset.pay);
+        });
+      });
 
       card.querySelector("[data-toggle-taken]").addEventListener("click", () => {
         toggleOrderTaken(ord.id, ord.orderNumber);

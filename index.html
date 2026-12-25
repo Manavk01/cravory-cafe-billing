@@ -108,8 +108,8 @@
         </div>
 
         <div class="customer-inputs">
-          <input id="customerNameInput" type="text" placeholder="Table No. / Customer Name" />
-          <input id="customerPhoneInput" type="tel" placeholder="Customer Mobile (Optional)" />
+          <input id="customerNameInput" type="text" placeholder="Table / Customer Name" />
+          <input id="customerPhoneInput" type="tel" placeholder="Mobile (Optional)" />
         </div>
       </div>
 
@@ -126,10 +126,10 @@
       <div class="bill-footer">
         <div class="bill-extras">
           <div class="discount-row">
-            <label for="discountInput">Discount (₹)</label>
+            <label for="discountInput">Disc ₹</label>
             <input id="discountInput" type="number" min="0" step="1" value="0" />
           </div>
-          <input id="orderNotesInput" type="text" placeholder="Order note (e.g. Less sugar, extra spicy)..." />
+          <input id="orderNotesInput" type="text" placeholder="Order note (e.g. Less sugar)..." />
         </div>
 
         <div class="payment-modes" role="group" aria-label="Payment Mode">
@@ -267,6 +267,7 @@
             <button type="button" class="filter-tab active" data-history-filter="all">All</button>
             <button type="button" class="filter-tab" data-history-filter="waiting">⏳ Waiting</button>
             <button type="button" class="filter-tab" data-history-filter="taken">✅ Taken</button>
+            <button type="button" class="filter-tab" data-history-filter="unpaid">💸 Unpaid</button>
           </div>
           <div class="history-export-actions">
             <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue" type="button">📧 Email All Orders</button>
