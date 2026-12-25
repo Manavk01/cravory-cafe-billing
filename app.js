@@ -36,6 +36,7 @@
     dbConnected: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
     pendingCancelTarget: null, // { id, orderNumber }
+    activeDetailOrder: null,
     modalSelection: null,
     archive: {
       preset: "7days",
@@ -140,6 +141,12 @@
     confirmCancelModal: document.getElementById("confirmCancelModal"),
     confirmCancelText: document.getElementById("confirmCancelText"),
     confirmCancelBtn: document.getElementById("confirmCancelBtn"),
+    orderDetailModal: document.getElementById("orderDetailModal"),
+    orderDetailTitle: document.getElementById("orderDetailTitle"),
+    orderDetailSub: document.getElementById("orderDetailSub"),
+    orderDetailBody: document.getElementById("orderDetailBody"),
+    detailPrintBtn: document.getElementById("detailPrintBtn"),
+    detailCopyBtn: document.getElementById("detailCopyBtn"),
     settingsModal: document.getElementById("settingsModal"),
     shopNameSetting: document.getElementById("shopNameSetting"),
     ownerEmailSetting: document.getElementById("ownerEmailSetting"),
@@ -1227,6 +1234,119 @@
     }
   }
 
+  function openOrderDetailModal(ord) {
+    state.activeDetailOrder = ord;
+    const isCanceled = ord.paymentMode === "Canceled";
+    const isUnpaid = ord.paymentMode === "Pending";
+
+    el.orderDetailTitle.textContent = `Order #${ord.orderNumber}`;
+    el.orderDetailSub.textContent = `${ord.orderType} • ${ord.timestampText}`;
+
+    let statusBadge = "";
+    if (isCanceled) {
+      statusBadge = `<span class="status-badge canceled">❌ Canceled</span>`;
+    } else if (ord.takenByCustomer) {
+      statusBadge = `<span class="status-badge taken">✅ Taken by Customer${
+        ord.takenAt ? ` • ${escapeHtml(ord.takenAt)}` : ""
+      }</span>`;
+    } else {
+      statusBadge = `<span class="status-badge waiting">⏳ Waiting for Customer</span>`;
+    }
+
+    const paymentBadge = isCanceled
+      ? ""
+      : isUnpaid
+      ? `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`
+      : `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.78rem;padding:4px 10px;">💳 ${escapeHtml(
+          ord.paymentMode
+        )}</span>`;
+
+    const rowsHtml = (ord.items || [])
+      .map((item, idx) => {
+        const variant = item.variantLabel
+          ? `<div style="font-size:0.76rem;color:var(--text-muted);">${escapeHtml(
+              item.variantLabel
+            )}</div>`
+          : "";
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(item.name)}</strong>${variant}</td>
+            <td class="num">${item.qty}</td>
+            <td class="num">${formatCurrency(item.unitPrice)}</td>
+            <td class="num"><strong>${formatCurrency(item.unitPrice * item.qty)}</strong></td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    const noteHtml = ord.notes
+      ? `<div class="history-note">📝 <strong>Order Note:</strong> ${escapeHtml(ord.notes)}</div>`
+      : "";
+
+    el.orderDetailBody.innerHTML = `
+      <div class="detail-badges-row">
+        ${statusBadge}
+        ${paymentBadge}
+      </div>
+
+      <div class="detail-info-grid">
+        <div>
+          <div class="detail-info-label">Order Time</div>
+          <div class="detail-info-val">${escapeHtml(ord.timestampText)}</div>
+        </div>
+        <div>
+          <div class="detail-info-label">Order Type</div>
+          <div class="detail-info-val">${escapeHtml(ord.orderType)}</div>
+        </div>
+        <div>
+          <div class="detail-info-label">Table / Customer</div>
+          <div class="detail-info-val">${escapeHtml(ord.customerName || "Walk-in")}</div>
+        </div>
+        <div>
+          <div class="detail-info-label">Customer Mobile</div>
+          <div class="detail-info-val">${escapeHtml(ord.customerPhone || "—")}</div>
+        </div>
+      </div>
+
+      <table class="detail-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Item</th>
+            <th class="num">Qty</th>
+            <th class="num">Rate</th>
+            <th class="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+
+      ${noteHtml}
+
+      <div class="detail-totals-box">
+        <div class="total-line">
+          <span>Subtotal (${ord.totalQty} items)</span>
+          <span>${formatCurrency(ord.subtotal)}</span>
+        </div>
+        ${
+          ord.discount > 0
+            ? `<div class="total-line discount-line">
+                <span>Discount</span>
+                <span>-${formatCurrency(ord.discount)}</span>
+              </div>`
+            : ""
+        }
+        <div class="total-line grand-total">
+          <span>Grand Total</span>
+          <span>${formatCurrency(ord.total)}</span>
+        </div>
+      </div>
+    `;
+
+    el.orderDetailModal.classList.remove("hidden");
+  }
+
   function createOrderCardElement(ord, options = {}) {
     const allowDelete = Boolean(options.allowDelete);
     const isCanceled = ord.paymentMode === "Canceled";
@@ -1359,6 +1479,11 @@
         requestDeleteWithPassword({ type: "single", id: ord.id, orderNumber: ord.orderNumber });
       });
     }
+
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      openOrderDetailModal(ord);
+    });
 
     return card;
   }
@@ -2124,6 +2249,15 @@
       el.confirmCancelModal.classList.add("hidden");
       const order = findOrderEverywhere(id, orderNumber);
       applyOrderCancelOrRestore(order, false);
+    });
+
+    el.detailPrintBtn.addEventListener("click", () => {
+      if (!state.activeDetailOrder) return;
+      openReceiptForPrint(formatBillText(state.activeDetailOrder));
+    });
+    el.detailCopyBtn.addEventListener("click", () => {
+      if (!state.activeDetailOrder) return;
+      copyToClipboard(formatBillText(state.activeDetailOrder));
     });
 
     // Settings

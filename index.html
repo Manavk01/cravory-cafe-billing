@@ -372,6 +372,27 @@
     </div>
   </div>
 
+  <!-- Single Order Detail Modal -->
+  <div id="orderDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="orderDetailTitle">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <div>
+          <h3 id="orderDetailTitle">Order #CC-101</h3>
+          <p id="orderDetailSub" class="modal-sub"></p>
+        </div>
+        <button class="btn-icon close-modal" data-close="orderDetailModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="orderDetailBody"></div>
+      <div class="modal-footer">
+        <div style="display:flex;gap:8px;">
+          <button id="detailPrintBtn" class="btn btn-outline" type="button">🖨️ Print</button>
+          <button id="detailCopyBtn" class="btn btn-outline" type="button">📋 Copy</button>
+        </div>
+        <button class="btn btn-primary close-modal" data-close="orderDetailModal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Cancel Order Confirmation Modal -->
   <div id="confirmCancelModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmCancelTitle">
     <div class="modal-card modal-sm">
