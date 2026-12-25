@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Cravory Cafe — POS & WhatsApp Billing</title>
+  <title>Cravory Cafe — POS &amp; Billing</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
@@ -16,7 +16,7 @@
       <div class="brand-badge" aria-hidden="true">☕</div>
       <div>
         <h1 class="brand-title">CRAVORY CAFE</h1>
-        <p class="brand-subtitle">Smart Billing &amp; WhatsApp POS</p>
+        <p class="brand-subtitle">Smart POS &amp; Order Billing</p>
       </div>
     </div>
 
@@ -36,16 +36,16 @@
         <span class="clock-dot"></span>
         <span id="clockText">--:--</span>
       </div>
-      <button id="waStatusBtn" class="btn btn-outline" type="button" title="WhatsApp Direct Send Status">
-        <span class="wa-dot" id="waDot"></span>
-        <span id="waStatusLabel" class="btn-label">WA Connect</span>
+      <button id="emailOrdersTopBtn" class="btn btn-accent" type="button" title="Send all previous orders to your email">
+        <span>📧</span>
+        <span class="btn-label">Email Orders</span>
       </button>
       <button id="historyBtn" class="btn btn-outline" type="button">
         <span>📋</span>
         <span class="btn-label">Orders</span>
         <span id="todayCountBadge" class="pill-count">0</span>
       </button>
-      <button id="settingsBtn" class="btn btn-outline" type="button" title="Edit Menu Prices &amp; WhatsApp Number">
+      <button id="settingsBtn" class="btn btn-outline" type="button" title="Shop Setup, Email &amp; Menu Prices">
         <span>⚙️</span>
         <span class="btn-label">Menu / Setup</span>
       </button>
@@ -81,6 +81,10 @@
       </div>
 
       <div class="bill-header">
+        <div id="editingBanner" class="editing-banner hidden">
+          <span>✏️ Editing Order <strong id="editingBillLabel">#CC-101</strong></span>
+          <button id="cancelEditBtn" class="btn-link-danger" type="button">Cancel Edit</button>
+        </div>
         <div class="bill-title-row">
           <div>
             <span class="order-number-tag" id="orderNumberDisplay">Bill #CC-101</span>
@@ -131,6 +135,11 @@
           <button type="button" class="pay-pill" data-payment="Pending">⏳ Pending</button>
         </div>
 
+        <label class="taken-checkbox-row">
+          <input id="markTakenOnSaveCheckbox" type="checkbox" />
+          <span>Order already taken by customer</span>
+        </label>
+
         <div class="totals-box">
           <div class="total-line">
             <span>Items (<span id="totalQtyDisplay">0</span>)</span>
@@ -147,12 +156,12 @@
         </div>
 
         <div class="checkout-actions">
-          <button id="sendWhatsappBtn" class="btn btn-whatsapp" type="button" disabled>
-            <span class="wa-icon">💬</span>
-            <span>Send Bill on WhatsApp</span>
+          <button id="saveOrderBtn" class="btn btn-save-order" type="button" disabled>
+            <span>✅</span>
+            <span>Save Order to History</span>
           </button>
           <div class="secondary-checkout-row">
-            <button id="previewBillBtn" class="btn btn-outline-sm" type="button" disabled>👁️ Preview Bill</button>
+            <button id="previewBillBtn" class="btn btn-outline-sm" type="button" disabled>👁️ Preview / Print</button>
             <button id="copyBillBtn" class="btn btn-outline-sm" type="button" disabled>📋 Copy Text</button>
           </div>
         </div>
@@ -167,7 +176,7 @@
       <div class="mobile-cart-total" id="mobileTotal">₹0</div>
     </div>
     <button id="mobileViewBillBtn" class="btn btn-primary-sm" type="button">
-      View Bill &amp; Send →
+      View Bill &amp; Save →
     </button>
   </div>
 
@@ -231,7 +240,7 @@
       </div>
       <div class="modal-footer">
         <button id="printReceiptBtn" class="btn btn-outline" type="button">🖨️ Print / PDF</button>
-        <button id="previewSendWaBtn" class="btn btn-whatsapp" type="button">💬 Send on WhatsApp</button>
+        <button id="previewSaveOrderBtn" class="btn btn-save-order-sm" type="button">✅ Save Order</button>
       </div>
     </div>
   </div>
@@ -242,17 +251,54 @@
       <div class="modal-header">
         <div>
           <h3 id="historyModalTitle">Order History &amp; Sales</h3>
-          <p class="modal-sub">Saved locally on this device</p>
+          <p class="modal-sub">Track pickup status, email all orders, or delete with password</p>
         </div>
         <button class="btn-icon close-modal" data-close="historyModal" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="sales-summary-grid" id="salesSummaryGrid"></div>
+
+        <div class="history-toolbar">
+          <div class="history-filter-tabs" role="group" aria-label="Filter Orders">
+            <button type="button" class="filter-tab active" data-history-filter="all">All</button>
+            <button type="button" class="filter-tab" data-history-filter="waiting">⏳ Waiting</button>
+            <button type="button" class="filter-tab" data-history-filter="taken">✅ Taken</button>
+          </div>
+          <div class="history-export-actions">
+            <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue" type="button">📧 Email All Orders</button>
+            <button id="downloadCsvBtn" class="btn btn-outline-sm" type="button">⬇️ CSV</button>
+          </div>
+        </div>
+
         <div id="historyList" class="history-list"></div>
       </div>
       <div class="modal-footer">
-        <button id="clearHistoryBtn" class="btn btn-ghost-danger" type="button">Clear History</button>
+        <button id="clearHistoryBtn" class="btn btn-ghost-danger" type="button">🔒 Clear All History</button>
         <button class="btn btn-outline close-modal" data-close="historyModal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Password Confirmation Modal for Deleting Orders -->
+  <div id="passwordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="passwordModalTitle">Enter Delete Password</h3>
+          <p id="passwordModalSub" class="modal-sub">Password required to delete order</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="passwordModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="deletePasswordInput">Admin Password</label>
+          <input id="deletePasswordInput" type="password" placeholder="Enter password (default: 1234)" autocomplete="off" />
+          <small id="passwordErrorText" class="error-text hidden">Incorrect password. Try again.</small>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal" data-close="passwordModal" type="button">Cancel</button>
+        <button id="confirmDeleteBtn" class="btn btn-danger" type="button">🗑️ Confirm Delete</button>
       </div>
     </div>
   </div>
@@ -262,7 +308,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <div>
-          <h3 id="settingsModalTitle">Shop Setup &amp; Menu Price Editor</h3>
+          <h3 id="settingsModalTitle">Shop Setup, Email &amp; Menu Editor</h3>
           <p class="modal-sub">Changes save automatically in your browser</p>
         </div>
         <button class="btn-icon close-modal" data-close="settingsModal" type="button" aria-label="Close">✕</button>
@@ -275,30 +321,28 @@
               <input id="shopNameSetting" type="text" />
             </div>
             <div class="form-group">
-              <label for="whatsappSetting">WhatsApp Number (with 91 for India)</label>
-              <input id="whatsappSetting" type="tel" placeholder="918851185643" />
+              <label for="ownerEmailSetting">Your Email (For Order Reports)</label>
+              <input id="ownerEmailSetting" type="email" placeholder="yourname@gmail.com" />
             </div>
           </div>
+
           <div class="form-group" style="margin-top:10px;">
-            <label for="greenApiUrlSetting">GREEN-API URL (Recommended — Free Cloud Direct, No Laptop Needed)</label>
-            <input id="greenApiUrlSetting" type="url" placeholder="https://7103.api.green-api.com" />
+            <label for="web3formsKeySetting">Web3Forms Access Key (Optional — Free 1-Click Direct Email)</label>
+            <input id="web3formsKeySetting" type="text" placeholder="Paste key from web3forms.com (leave empty to open email app)" />
+            <small style="color:var(--text-muted);font-size:0.74rem;">
+              Free 250 emails/month at <strong>web3forms.com</strong> (enter your email there to get a key — no login needed). Without a key, clicking <strong>Email Orders</strong> opens your email app pre-filled!
+            </small>
           </div>
-          <div class="form-row" style="margin-top:8px;">
+
+          <div class="form-row" style="margin-top:10px;">
             <div class="form-group">
-              <label for="greenIdSetting">GREEN-API idInstance</label>
-              <input id="greenIdSetting" type="text" placeholder="e.g. 7103123456" />
+              <label for="currentPasswordSetting">Current Delete Password (default: 1234)</label>
+              <input id="currentPasswordSetting" type="password" placeholder="Enter current password to change" />
             </div>
             <div class="form-group">
-              <label for="greenTokenSetting">GREEN-API apiTokenInstance</label>
-              <input id="greenTokenSetting" type="text" placeholder="Your GREEN-API token" />
+              <label for="newPasswordSetting">New Delete Password</label>
+              <input id="newPasswordSetting" type="password" placeholder="Leave blank to keep current" />
             </div>
-          </div>
-          <small style="display:block;margin-top:4px;color:var(--text-muted);font-size:0.74rem;">
-            Free Developer Plan at <strong>green-api.com</strong> (free up to 3 chats, scan QR once, works 24/7 from Vercel!).
-          </small>
-          <div class="form-group" style="margin-top:10px;">
-            <label for="callmebotKeySetting">CallMeBot API Key (Optional Backup)</label>
-            <input id="callmebotKeySetting" type="text" placeholder="Optional CallMeBot API key" />
           </div>
         </div>
 
@@ -310,23 +354,6 @@
       </div>
       <div class="modal-footer">
         <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Changes</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- WhatsApp Direct Connection Modal -->
-  <div id="waModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
-    <div class="modal-card modal-sm">
-      <div class="modal-header">
-        <div>
-          <h3 id="waModalTitle">Direct WhatsApp Setup</h3>
-          <p class="modal-sub">Send bills directly without redirecting</p>
-        </div>
-        <button class="btn-icon close-modal" data-close="waModal" type="button" aria-label="Close">✕</button>
-      </div>
-      <div class="modal-body" id="waModalBody"></div>
-      <div class="modal-footer" id="waModalFooter">
-        <button class="btn btn-outline close-modal" data-close="waModal" type="button">Close</button>
       </div>
     </div>
   </div>

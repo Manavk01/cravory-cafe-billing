@@ -2,11 +2,14 @@
   "use strict";
 
   const STORAGE_KEYS = {
-    SETTINGS: "cravory_settings_v1",
+    SETTINGS: "cravory_settings_v2",
+    LEGACY_SETTINGS: "cravory_settings_v1",
     MENU_OVERRIDES: "cravory_menu_overrides_v1",
     ORDERS: "cravory_orders_v1",
     SEQ: "cravory_order_seq_v1"
   };
+
+  const DEFAULT_DELETE_PASSWORD = "1234";
 
   // Application State
   const state = {
@@ -18,20 +21,12 @@
     orderType: "Dine-In",
     paymentMode: "Cash",
     discount: 0,
-    customerName: "",
-    customerPhone: "",
-    orderNotes: "",
     orders: loadOrders(),
     orderSeq: loadOrderSeq(),
-    modalSelection: null,
-    waServer: {
-      available: false,
-      connected: false,
-      status: "offline",
-      qrDataUrl: null,
-      accountNumber: null,
-      lastError: null
-    }
+    historyFilter: "all",
+    editingOrderNumber: null,
+    pendingDeleteAction: null, // { type: 'single', orderNumber } | { type: 'all' }
+    modalSelection: null
   };
 
   // DOM References
@@ -45,16 +40,20 @@
     menuGrid: document.getElementById("menuGrid"),
     cartItemsContainer: document.getElementById("cartItemsContainer"),
     orderNumberDisplay: document.getElementById("orderNumberDisplay"),
+    editingBanner: document.getElementById("editingBanner"),
+    editingBillLabel: document.getElementById("editingBillLabel"),
+    cancelEditBtn: document.getElementById("cancelEditBtn"),
     customerNameInput: document.getElementById("customerNameInput"),
     customerPhoneInput: document.getElementById("customerPhoneInput"),
     discountInput: document.getElementById("discountInput"),
     orderNotesInput: document.getElementById("orderNotesInput"),
+    markTakenOnSaveCheckbox: document.getElementById("markTakenOnSaveCheckbox"),
     totalQtyDisplay: document.getElementById("totalQtyDisplay"),
     subtotalDisplay: document.getElementById("subtotalDisplay"),
     discountLine: document.getElementById("discountLine"),
     discountAmountDisplay: document.getElementById("discountAmountDisplay"),
     grandTotalDisplay: document.getElementById("grandTotalDisplay"),
-    sendWhatsappBtn: document.getElementById("sendWhatsappBtn"),
+    saveOrderBtn: document.getElementById("saveOrderBtn"),
     previewBillBtn: document.getElementById("previewBillBtn"),
     copyBillBtn: document.getElementById("copyBillBtn"),
     clearCartBtn: document.getElementById("clearCartBtn"),
@@ -67,6 +66,7 @@
     closeMobileBillBtn: document.getElementById("closeMobileBillBtn"),
     closeDrawerHandle: document.getElementById("closeDrawerHandle"),
     todayCountBadge: document.getElementById("todayCountBadge"),
+    emailOrdersTopBtn: document.getElementById("emailOrdersTopBtn"),
     historyBtn: document.getElementById("historyBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
     customItemBtn: document.getElementById("customItemBtn"),
@@ -84,27 +84,27 @@
     previewModal: document.getElementById("previewModal"),
     receiptPreviewText: document.getElementById("receiptPreviewText"),
     printReceiptBtn: document.getElementById("printReceiptBtn"),
-    previewSendWaBtn: document.getElementById("previewSendWaBtn"),
+    previewSaveOrderBtn: document.getElementById("previewSaveOrderBtn"),
     historyModal: document.getElementById("historyModal"),
     salesSummaryGrid: document.getElementById("salesSummaryGrid"),
     historyList: document.getElementById("historyList"),
+    emailAllOrdersBtn: document.getElementById("emailAllOrdersBtn"),
+    downloadCsvBtn: document.getElementById("downloadCsvBtn"),
     clearHistoryBtn: document.getElementById("clearHistoryBtn"),
+    passwordModal: document.getElementById("passwordModal"),
+    passwordModalSub: document.getElementById("passwordModalSub"),
+    deletePasswordInput: document.getElementById("deletePasswordInput"),
+    passwordErrorText: document.getElementById("passwordErrorText"),
+    confirmDeleteBtn: document.getElementById("confirmDeleteBtn"),
     settingsModal: document.getElementById("settingsModal"),
     shopNameSetting: document.getElementById("shopNameSetting"),
-    whatsappSetting: document.getElementById("whatsappSetting"),
-    greenApiUrlSetting: document.getElementById("greenApiUrlSetting"),
-    greenIdSetting: document.getElementById("greenIdSetting"),
-    greenTokenSetting: document.getElementById("greenTokenSetting"),
-    callmebotKeySetting: document.getElementById("callmebotKeySetting"),
+    ownerEmailSetting: document.getElementById("ownerEmailSetting"),
+    web3formsKeySetting: document.getElementById("web3formsKeySetting"),
+    currentPasswordSetting: document.getElementById("currentPasswordSetting"),
+    newPasswordSetting: document.getElementById("newPasswordSetting"),
     menuEditorList: document.getElementById("menuEditorList"),
     resetMenuBtn: document.getElementById("resetMenuBtn"),
     saveSettingsBtn: document.getElementById("saveSettingsBtn"),
-    waStatusBtn: document.getElementById("waStatusBtn"),
-    waDot: document.getElementById("waDot"),
-    waStatusLabel: document.getElementById("waStatusLabel"),
-    waModal: document.getElementById("waModal"),
-    waModalBody: document.getElementById("waModalBody"),
-    waModalFooter: document.getElementById("waModalFooter"),
     toast: document.getElementById("toast")
   };
 
@@ -116,39 +116,29 @@
     renderCart();
     updateHistoryBadge();
     bindEvents();
-    startWhatsAppStatusPolling();
   }
 
   // --- Storage Helpers ---
   function loadSettings() {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS));
-      if (saved && saved.whatsappNumber) {
+      const saved =
+        JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS)) ||
+        JSON.parse(localStorage.getItem(STORAGE_KEYS.LEGACY_SETTINGS));
+      if (saved) {
         return {
           shopName: saved.shopName || window.CRAVORY_CONFIG.shopName,
-          whatsappNumber: saved.whatsappNumber,
-          greenApiUrl: saved.greenApiUrl || "",
-          greenIdInstance: saved.greenIdInstance || "",
-          greenApiToken: saved.greenApiToken || "",
-          callmebotApiKey: saved.callmebotApiKey || ""
+          ownerEmail: saved.ownerEmail || "",
+          web3formsKey: saved.web3formsKey || "",
+          deletePassword: saved.deletePassword || DEFAULT_DELETE_PASSWORD
         };
       }
     } catch (_) {}
     return {
       shopName: window.CRAVORY_CONFIG.shopName,
-      whatsappNumber: window.CRAVORY_CONFIG.whatsappNumber,
-      greenApiUrl: "",
-      greenIdInstance: "",
-      greenApiToken: "",
-      callmebotApiKey: ""
+      ownerEmail: "",
+      web3formsKey: "",
+      deletePassword: DEFAULT_DELETE_PASSWORD
     };
-  }
-
-  function hasCloudDirectConfig() {
-    return Boolean(
-      (state.settings.greenIdInstance && state.settings.greenApiToken) ||
-        state.settings.callmebotApiKey
-    );
   }
 
   function loadMenuOverrides() {
@@ -175,10 +165,20 @@
 
   function loadOrders() {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEYS.ORDERS)) || [];
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.ORDERS)) || [];
+      return parsed.map((o) => ({
+        ...o,
+        takenByCustomer: Boolean(o.takenByCustomer),
+        takenAt: o.takenAt || null
+      }));
     } catch (_) {
       return [];
     }
+  }
+
+  function saveOrdersToStorage() {
+    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(state.orders));
+    updateHistoryBadge();
   }
 
   function loadOrderSeq() {
@@ -365,7 +365,6 @@
         <div class="card-actions">${actionsHtml}</div>
       `;
 
-      // Bind card button events
       card.querySelectorAll("button[data-action]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const action = btn.dataset.action;
@@ -449,7 +448,18 @@
   }
 
   function renderCart() {
-    el.orderNumberDisplay.textContent = `Bill #${getCurrentBillNumber()}`;
+    const isEditing = Boolean(state.editingOrderNumber);
+    el.editingBanner.classList.toggle("hidden", !isEditing);
+    if (isEditing) {
+      el.editingBillLabel.textContent = `#${state.editingOrderNumber}`;
+      el.orderNumberDisplay.textContent = `Editing #${state.editingOrderNumber}`;
+      el.saveOrderBtn.innerHTML = `<span>💾</span><span>Update Order #${escapeHtml(state.editingOrderNumber)}</span>`;
+      el.previewSaveOrderBtn.textContent = `💾 Update Order`;
+    } else {
+      el.orderNumberDisplay.textContent = `Bill #${getCurrentBillNumber()}`;
+      el.saveOrderBtn.innerHTML = `<span>✅</span><span>Save Order to History</span>`;
+      el.previewSaveOrderBtn.textContent = `✅ Save Order`;
+    }
     const { totalQty, subtotal, discount, grandTotal } = calculateTotals();
 
     if (state.cart.length === 0) {
@@ -502,17 +512,16 @@
     el.grandTotalDisplay.textContent = formatCurrency(grandTotal);
 
     const hasItems = state.cart.length > 0;
-    el.sendWhatsappBtn.disabled = !hasItems;
+    el.saveOrderBtn.disabled = !hasItems;
     el.previewBillBtn.disabled = !hasItems;
     el.copyBillBtn.disabled = !hasItems;
 
-    // Mobile Bar
     el.mobileQty.textContent = totalQty;
     el.mobileTotal.textContent = formatCurrency(grandTotal);
     el.mobileCartBar.classList.toggle("hidden", !hasItems);
   }
 
-  // --- Variant / Add-on Modal (Waffles, Mini Pancakes) ---
+  // --- Variant / Add-on Modal ---
   function openItemModal(item) {
     state.modalSelection = {
       item,
@@ -588,19 +597,30 @@
     return total;
   }
 
-  // --- WhatsApp Bill Formatting & Order Submission ---
-  function buildBillData(timestampDate = new Date()) {
+  // --- Order Building & Saving ---
+  function buildBillData(timestampDate = new Date(), existingOrder = null) {
     const { totalQty, subtotal, discount, grandTotal } = calculateTotals();
+    const takenNow = Boolean(el.markTakenOnSaveCheckbox.checked);
+    const ts = formatTimestamp(timestampDate);
+
+    let takenAt = null;
+    if (takenNow) {
+      takenAt = existingOrder && existingOrder.takenAt ? existingOrder.takenAt : ts;
+    }
+
     return {
-      orderNumber: getCurrentBillNumber(),
-      timestampIso: timestampDate.toISOString(),
-      timestampText: formatTimestamp(timestampDate),
+      orderNumber: existingOrder ? existingOrder.orderNumber : getCurrentBillNumber(),
+      timestampIso: existingOrder ? existingOrder.timestampIso : timestampDate.toISOString(),
+      timestampText: existingOrder ? existingOrder.timestampText : ts,
+      editedAt: existingOrder ? ts : null,
       shopName: state.settings.shopName || "CRAVORY CAFE",
       orderType: state.orderType,
       customerName: el.customerNameInput.value.trim(),
       customerPhone: el.customerPhoneInput.value.trim(),
       paymentMode: state.paymentMode,
       notes: el.orderNotesInput.value.trim(),
+      takenByCustomer: takenNow,
+      takenAt,
       items: state.cart.map((c) => ({ ...c })),
       totalQty,
       subtotal,
@@ -609,341 +629,123 @@
     };
   }
 
-  function formatWhatsAppBill(bill) {
+  function formatBillText(bill) {
     const lines = [];
-    lines.push(`*${bill.shopName} - ORDER BILL*`);
-    lines.push(`━━━━━━━━━━━━━━━━━━━━`);
-    lines.push(`*Bill No:* #${bill.orderNumber}`);
-    lines.push(`*Order Time:* ${bill.timestampText}`);
-    lines.push(`*Order Type:* ${bill.orderType}`);
-    if (bill.customerName) {
-      lines.push(`*Table / Customer:* ${bill.customerName}`);
-    }
-    if (bill.customerPhone) {
-      lines.push(`*Customer Ph:* ${bill.customerPhone}`);
-    }
-    lines.push(`━━━━━━━━━━━━━━━━━━━━`);
-    lines.push(`*ITEMS ORDERED (${bill.totalQty}):*`);
+    lines.push(`${bill.shopName} - ORDER BILL`);
+    lines.push(`==============================`);
+    lines.push(`Bill No: #${bill.orderNumber}`);
+    lines.push(`Order Time: ${bill.timestampText}`);
+    lines.push(`Order Type: ${bill.orderType}`);
+    lines.push(
+      `Pickup Status: ${
+        bill.takenByCustomer
+          ? `Taken by Customer${bill.takenAt ? ` (${bill.takenAt})` : ""}`
+          : "Waiting for Customer"
+      }`
+    );
+    if (bill.customerName) lines.push(`Table / Customer: ${bill.customerName}`);
+    if (bill.customerPhone) lines.push(`Customer Ph: ${bill.customerPhone}`);
+    lines.push(`------------------------------`);
+    lines.push(`ITEMS (${bill.totalQty}):`);
 
-    bill.items.forEach((item, idx) => {
+    (bill.items || []).forEach((item, idx) => {
       const label = item.variantLabel ? ` (${item.variantLabel})` : "";
       const lineTotal = item.unitPrice * item.qty;
-      lines.push(`${idx + 1}. ${item.qty}x ${item.name}${label} — ₹${lineTotal}`);
+      lines.push(`${idx + 1}. ${item.qty}x ${item.name}${label} - Rs.${lineTotal}`);
     });
 
-    lines.push(`━━━━━━━━━━━━━━━━━━━━`);
-    lines.push(`Subtotal: ₹${bill.subtotal}`);
-    if (bill.discount > 0) {
-      lines.push(`Discount: -₹${bill.discount}`);
-    }
-    lines.push(`*GRAND TOTAL: ₹${bill.total}*`);
-    lines.push(`*Payment Mode:* ${bill.paymentMode}`);
-    if (bill.notes) {
-      lines.push(`*Note:* ${bill.notes}`);
-    }
-    lines.push(`━━━━━━━━━━━━━━━━━━━━`);
-    lines.push(`Thank you for visiting ${bill.shopName}!`);
+    lines.push(`------------------------------`);
+    lines.push(`Subtotal: Rs.${bill.subtotal}`);
+    if (bill.discount > 0) lines.push(`Discount: -Rs.${bill.discount}`);
+    lines.push(`GRAND TOTAL: Rs.${bill.total}`);
+    lines.push(`Payment Mode: ${bill.paymentMode}`);
+    if (bill.notes) lines.push(`Note: ${bill.notes}`);
+    lines.push(`==============================`);
     return lines.join("\n");
   }
 
-  async function sendViaCloudApi(phone, message) {
-    const endpoints = ["/api/send-whatsapp", "/.netlify/functions/send-whatsapp"];
-    let lastError = "Cloud WhatsApp endpoint not found.";
-
-    for (const endpoint of endpoints) {
-      try {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            phone,
-            message,
-            greenApiUrl: state.settings.greenApiUrl || "",
-            greenIdInstance: state.settings.greenIdInstance || "",
-            greenApiToken: state.settings.greenApiToken || "",
-            apiKey: state.settings.callmebotApiKey || ""
-          })
-        });
-        if (res.status === 404 || res.status === 405) continue;
-        const data = await res.json();
-        if (res.ok && data.ok) return { ok: true };
-        lastError = data.error || `Error ${res.status}`;
-        return { ok: false, error: lastError };
-      } catch (err) {
-        lastError = err.message;
-      }
-    }
-    return { ok: false, error: lastError };
-  }
-
-  async function sendOrderOnWhatsApp(forceRedirect = false) {
+  function saveCurrentOrder() {
     if (state.cart.length === 0) return;
 
-    const bill = buildBillData(new Date());
-    const messageText = formatWhatsAppBill(bill);
-    bill.whatsappText = messageText;
-    const phone = cleanWhatsAppNumber(state.settings.whatsappNumber);
-
-    // 1. Try Cloud Direct Send via GREEN-API or CallMeBot (works 24/7 on Vercel/Netlify with zero laptop!)
-    if (!forceRedirect && hasCloudDirectConfig()) {
-      const originalLabel = el.sendWhatsappBtn.innerHTML;
-      el.sendWhatsappBtn.disabled = true;
-      el.sendWhatsappBtn.textContent = "Sending to WhatsApp...";
-      try {
-        const cloudResult = await sendViaCloudApi(phone, messageText);
-        if (cloudResult.ok) {
-          finalizeOrderLocally(bill);
-          showToast(`✅ Bill #${bill.orderNumber} sent directly to WhatsApp!`);
-          return;
-        }
-        showToast(`Cloud WhatsApp failed: ${cloudResult.error}`);
-      } finally {
-        el.sendWhatsappBtn.innerHTML = originalLabel;
-        el.sendWhatsappBtn.disabled = state.cart.length === 0;
-      }
-      return;
-    }
-
-    // 2. Try direct background send via local Node.js server (whatsapp-web.js)
-    if (!forceRedirect && state.waServer.available) {
-      if (!state.waServer.connected) {
-        openWaModal(true);
-        showToast("Scan the WhatsApp QR code once to send directly!");
+    if (state.editingOrderNumber) {
+      const idx = state.orders.findIndex((o) => o.orderNumber === state.editingOrderNumber);
+      if (idx !== -1) {
+        const updatedBill = buildBillData(new Date(), state.orders[idx]);
+        updatedBill.billText = formatBillText(updatedBill);
+        state.orders[idx] = updatedBill;
+        saveOrdersToStorage();
+        const editedNum = updatedBill.orderNumber;
+        resetCurrentOrder();
+        el.previewModal.classList.add("hidden");
+        el.billPanel.classList.remove("mobile-open");
+        showToast(`💾 Order #${editedNum} updated!`);
         return;
       }
-
-      const originalLabel = el.sendWhatsappBtn.innerHTML;
-      el.sendWhatsappBtn.disabled = true;
-      el.sendWhatsappBtn.textContent = "Sending to WhatsApp...";
-
-      try {
-        const res = await fetch("/api/whatsapp/send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone, message: messageText, bill })
-        });
-        const data = await res.json();
-
-        if (res.ok && data.ok) {
-          finalizeOrderLocally(bill);
-          showToast(`✅ Bill #${bill.orderNumber} sent directly to WhatsApp!`);
-          return;
-        }
-
-        if (data.needsAuth) {
-          openWaModal(true);
-          showToast("Please scan WhatsApp QR code to connect.");
-          return;
-        }
-
-        throw new Error(data.error || "Send failed");
-      } catch (err) {
-        showToast(`Direct send failed: ${err.message}`);
-      } finally {
-        el.sendWhatsappBtn.innerHTML = originalLabel;
-        el.sendWhatsappBtn.disabled = state.cart.length === 0;
-      }
-      return;
+      state.editingOrderNumber = null;
     }
 
-    // Fallback: Open WhatsApp wa.me link (used when running without local server)
-    finalizeOrderLocally(bill);
-    const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(messageText)}`;
-    window.open(waUrl, "_blank", "noopener,noreferrer");
-    showToast(`Bill #${bill.orderNumber} saved & opened in WhatsApp!`);
-  }
+    const bill = buildBillData(new Date());
+    bill.billText = formatBillText(bill);
 
-  function finalizeOrderLocally(bill) {
     state.orders.unshift(bill);
-    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(state.orders));
+    saveOrdersToStorage();
+
     state.orderSeq.seq += 1;
     saveOrderSeq();
-    updateHistoryBadge();
 
     resetCurrentOrder();
     el.previewModal.classList.add("hidden");
-    el.waModal.classList.add("hidden");
     el.billPanel.classList.remove("mobile-open");
+    showToast(`✅ Order #${bill.orderNumber} saved to Order History!`);
   }
 
-  // --- Local WhatsApp Server Polling & QR Modal ---
-  function startWhatsAppStatusPolling() {
-    if (window.location.protocol === "file:") {
-      updateWaIndicator();
-      return;
-    }
-    fetchWaStatus();
-    setInterval(fetchWaStatus, 3000);
-  }
+  function startEditingOrder(orderNumber) {
+    const order = state.orders.find((o) => o.orderNumber === orderNumber);
+    if (!order) return;
 
-  async function fetchWaStatus() {
-    try {
-      const res = await fetch("/api/whatsapp/status", { cache: "no-store" });
-      if (!res.ok) throw new Error("No server");
-      const data = await res.json();
-      state.waServer = {
-        available: true,
-        connected: Boolean(data.connected),
-        status: data.status || "initializing",
-        qrDataUrl: data.qrDataUrl || null,
-        accountNumber: data.accountNumber || null,
-        lastError: data.lastError || null
-      };
-    } catch (_) {
-      state.waServer = {
-        available: false,
-        connected: false,
-        status: "offline",
-        qrDataUrl: null,
-        accountNumber: null,
-        lastError: null
-      };
-    }
-    updateWaIndicator();
-    if (!el.waModal.classList.contains("hidden")) {
-      renderWaModalContent(state.cart.length > 0);
-    }
-  }
+    state.editingOrderNumber = order.orderNumber;
+    state.cart = (order.items || []).map((item) => ({
+      ...item,
+      key: item.key || `${item.itemId}__${item.variantLabel || ""}__${item.unitPrice}`
+    }));
+    state.orderType = order.orderType || "Dine-In";
+    state.paymentMode = order.paymentMode || "Cash";
+    state.discount = Number(order.discount) || 0;
 
-  function updateWaIndicator() {
-    el.waDot.classList.remove("connected", "offline");
-    if (hasCloudDirectConfig()) {
-      el.waDot.classList.add("connected");
-      el.waStatusLabel.textContent = "WA Cloud ✓";
-    } else if (!state.waServer.available) {
-      el.waDot.classList.add("offline");
-      el.waStatusLabel.textContent = "WA Setup";
-    } else if (state.waServer.connected) {
-      el.waDot.classList.add("connected");
-      el.waStatusLabel.textContent = "WA Direct ✓";
-    } else if (state.waServer.status === "qr") {
-      el.waStatusLabel.textContent = "Scan WA QR";
-    } else {
-      el.waStatusLabel.textContent = "WA Connecting";
-    }
-  }
+    el.discountInput.value = String(state.discount);
+    el.customerNameInput.value = order.customerName || "";
+    el.customerPhoneInput.value = order.customerPhone || "";
+    el.orderNotesInput.value = order.notes || "";
+    el.markTakenOnSaveCheckbox.checked = Boolean(order.takenByCustomer);
 
-  function openWaModal(hasPendingBill = false) {
-    renderWaModalContent(hasPendingBill);
-    el.waModal.classList.remove("hidden");
-  }
+    document.querySelectorAll("[data-order-type]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.orderType === state.orderType)
+    );
+    document.querySelectorAll("[data-payment]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.payment === state.paymentMode)
+    );
 
-  function renderWaModalContent(hasPendingBill) {
-    const wa = state.waServer;
-    if (hasCloudDirectConfig()) {
-      const providerLabel =
-        state.settings.greenIdInstance && state.settings.greenApiToken
-          ? "GREEN-API"
-          : "CallMeBot";
-      el.waModalBody.innerHTML = `
-        <div class="wa-connected-card">
-          <p style="font-size:1.05rem;font-weight:700;">✅ Cloud Direct Active (${providerLabel})</p>
-          <p style="font-size:0.82rem;margin-top:6px;">
-            Bills send directly to <strong>${escapeHtml(state.settings.whatsappNumber)}</strong> from anywhere — no laptop needed!
-          </p>
-        </div>
-      `;
-    } else if (!wa.available) {
-      el.waModalBody.innerHTML = `
-        <div class="qr-box">
-          <p><strong>Free Cloud Direct Setup (No Laptop Needed!)</strong></p>
-          <p style="font-size:0.82rem;color:var(--text-muted);text-align:left;line-height:1.55;">
-            1. Create a free account at <strong>green-api.com</strong> (Developer Plan — ₹0/month, free up to 3 chats).<br/>
-            2. Create an instance &amp; scan the QR code once with WhatsApp.<br/>
-            3. Copy your <strong>apiUrl</strong>, <strong>idInstance</strong>, and <strong>apiTokenInstance</strong>.<br/>
-            4. Paste them inside <strong>Menu / Setup</strong>!
-          </p>
-        </div>
-      `;
-    } else if (wa.connected) {
-      el.waModalBody.innerHTML = `
-        <div class="wa-connected-card">
-          <p style="font-size:1.1rem;font-weight:700;">✅ WhatsApp Connected</p>
-          <p style="font-size:0.86rem;margin-top:4px;">
-            Linked number: <strong>${escapeHtml(wa.accountNumber || "Active Session")}</strong>
-          </p>
-          <p style="font-size:0.8rem;margin-top:6px;">
-            All bills will send directly to <strong>${escapeHtml(state.settings.whatsappNumber)}</strong> in the background without leaving this page.
-          </p>
-        </div>
-      `;
-    } else if (wa.status === "qr" && wa.qrDataUrl) {
-      el.waModalBody.innerHTML = `
-        <div class="qr-box">
-          <img src="${wa.qrDataUrl}" alt="WhatsApp Link QR Code" />
-          <p style="font-size:0.86rem;font-weight:700;">Scan once to enable Direct Sending</p>
-          <p style="font-size:0.8rem;color:var(--text-muted);">
-            Open WhatsApp on your phone → <strong>Linked Devices</strong> → <strong>Link a Device</strong> → Point camera here.
-          </p>
-        </div>
-      `;
-    } else {
-      el.waModalBody.innerHTML = `
-        <div class="qr-box">
-          <p><strong>${wa.status === "error" ? "WhatsApp Error" : "Starting WhatsApp Session..."}</strong></p>
-          <p style="font-size:0.82rem;color:var(--text-muted);">
-            ${escapeHtml(wa.lastError || "Please wait a few seconds for the QR code to appear.")}
-          </p>
-        </div>
-      `;
-    }
-
-    el.waModalFooter.innerHTML = "";
-    if (!hasCloudDirectConfig() && !wa.available) {
-      const setupBtn = document.createElement("button");
-      setupBtn.type = "button";
-      setupBtn.className = "btn btn-outline";
-      setupBtn.textContent = "Open Menu / Setup";
-      setupBtn.addEventListener("click", () => {
-        el.waModal.classList.add("hidden");
-        openSettingsModal();
-      });
-      el.waModalFooter.appendChild(setupBtn);
-    } else if (wa.available && wa.connected) {
-      const logoutBtn = document.createElement("button");
-      logoutBtn.type = "button";
-      logoutBtn.className = "btn btn-ghost-danger";
-      logoutBtn.textContent = "Disconnect Account";
-      logoutBtn.addEventListener("click", async () => {
-        await fetch("/api/whatsapp/logout", { method: "POST" });
-        fetchWaStatus();
-      });
-      el.waModalFooter.appendChild(logoutBtn);
-    } else if (hasPendingBill) {
-      const fallbackBtn = document.createElement("button");
-      fallbackBtn.type = "button";
-      fallbackBtn.className = "btn btn-outline";
-      fallbackBtn.textContent = "Send via WhatsApp Redirect Now";
-      fallbackBtn.addEventListener("click", () => sendOrderOnWhatsApp(true));
-      el.waModalFooter.appendChild(fallbackBtn);
-    }
-
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "btn btn-primary";
-    closeBtn.textContent = "Close";
-    closeBtn.addEventListener("click", () => el.waModal.classList.add("hidden"));
-    el.waModalFooter.appendChild(closeBtn);
+    renderCart();
+    renderMenu();
+    el.historyModal.classList.add("hidden");
+    el.billPanel.classList.add("mobile-open");
+    showToast(`✏️ Editing Order #${order.orderNumber} — make changes and click Update Order`);
   }
 
   function resetCurrentOrder() {
+    state.editingOrderNumber = null;
     state.cart = [];
     state.discount = 0;
     el.discountInput.value = "0";
     el.customerNameInput.value = "";
     el.customerPhoneInput.value = "";
     el.orderNotesInput.value = "";
+    el.markTakenOnSaveCheckbox.checked = false;
     renderCart();
     renderMenu();
   }
 
-  function cleanWhatsAppNumber(raw) {
-    let digits = String(raw || "").replace(/\D/g, "");
-    if (digits.length === 10) digits = `91${digits}`;
-    return digits || "918851185643";
-  }
-
-  // --- History & Sales Modal ---
+  // --- Order History, Taken Status & Password Delete ---
   function updateHistoryBadge() {
     const todayPrefix = formatTimestamp(new Date()).split(",")[0];
     const todayCount = state.orders.filter((o) =>
@@ -952,12 +754,75 @@
     el.todayCountBadge.textContent = todayCount;
   }
 
+  function toggleOrderTaken(orderNumber) {
+    const order = state.orders.find((o) => o.orderNumber === orderNumber);
+    if (!order) return;
+
+    order.takenByCustomer = !order.takenByCustomer;
+    order.takenAt = order.takenByCustomer ? formatTimestamp(new Date()) : null;
+    saveOrdersToStorage();
+    renderHistoryModalContent();
+
+    showToast(
+      order.takenByCustomer
+        ? `✅ #${order.orderNumber} marked as Taken by Customer`
+        : `⏳ #${order.orderNumber} marked as Waiting`
+    );
+  }
+
+  function requestDeleteWithPassword(action) {
+    state.pendingDeleteAction = action;
+    el.deletePasswordInput.value = "";
+    el.passwordErrorText.classList.add("hidden");
+    el.passwordModalSub.textContent =
+      action.type === "all"
+        ? "Enter password to delete ALL order history"
+        : `Enter password to delete Order #${action.orderNumber}`;
+    el.passwordModal.classList.remove("hidden");
+    setTimeout(() => el.deletePasswordInput.focus(), 50);
+  }
+
+  function executeConfirmedDelete() {
+    const entered = el.deletePasswordInput.value;
+    const expected = state.settings.deletePassword || DEFAULT_DELETE_PASSWORD;
+
+    if (entered !== expected) {
+      el.passwordErrorText.classList.remove("hidden");
+      el.deletePasswordInput.select();
+      return;
+    }
+
+    const action = state.pendingDeleteAction;
+    if (!action) return;
+
+    if (action.type === "all") {
+      state.orders = [];
+      saveOrdersToStorage();
+      showToast("All order history deleted");
+    } else if (action.type === "single") {
+      state.orders = state.orders.filter((o) => o.orderNumber !== action.orderNumber);
+      saveOrdersToStorage();
+      showToast(`Order #${action.orderNumber} deleted`);
+    }
+
+    state.pendingDeleteAction = null;
+    el.passwordModal.classList.add("hidden");
+    renderHistoryModalContent();
+  }
+
   function openHistoryModal() {
+    renderHistoryModalContent();
+    el.historyModal.classList.remove("hidden");
+  }
+
+  function renderHistoryModalContent() {
     const todayPrefix = formatTimestamp(new Date()).split(",")[0];
     const todayOrders = state.orders.filter((o) =>
       String(o.timestampText || "").startsWith(todayPrefix)
     );
     const todayTotal = todayOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const waitingCount = state.orders.filter((o) => !o.takenByCustomer).length;
+    const takenCount = state.orders.filter((o) => o.takenByCustomer).length;
     const cashTotal = todayOrders
       .filter((o) => o.paymentMode === "Cash")
       .reduce((s, o) => s + (o.total || 0), 0);
@@ -975,66 +840,251 @@
         <div class="stat-value">${formatCurrency(todayTotal)}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Cash</div>
-        <div class="stat-value">${formatCurrency(cashTotal)}</div>
+        <div class="stat-label">Waiting / Taken</div>
+        <div class="stat-value">${waitingCount} / ${takenCount}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">UPI</div>
-        <div class="stat-value">${formatCurrency(upiTotal)}</div>
+        <div class="stat-label">Cash / UPI</div>
+        <div class="stat-value" style="font-size:0.95rem;">${formatCurrency(cashTotal)} / ${formatCurrency(upiTotal)}</div>
       </div>
     `;
 
-    if (state.orders.length === 0) {
-      el.historyList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">No orders sent yet.</p>`;
-    } else {
-      el.historyList.innerHTML = "";
-      state.orders.slice(0, 50).forEach((ord) => {
-        const card = document.createElement("div");
-        card.className = "history-card";
-        const summary = (ord.items || [])
-          .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
-          .join(", ");
-        card.innerHTML = `
-          <div class="history-card-top">
-            <div>
-              <strong>#${escapeHtml(ord.orderNumber)}</strong> • ${escapeHtml(ord.orderType)}
-              ${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
-            </div>
-            <div>
-              <span class="card-cat-tag">${escapeHtml(ord.paymentMode)}</span>
-              <strong>${formatCurrency(ord.total)}</strong>
-            </div>
-          </div>
-          <div class="history-items-summary">🕒 ${escapeHtml(ord.timestampText)}</div>
-          <div class="history-items-summary">${escapeHtml(summary)}</div>
-          <div class="history-actions">
-            <button type="button" class="btn btn-outline-sm" data-resend>💬 Re-send WhatsApp</button>
-            <button type="button" class="btn btn-outline-sm" data-copy>📋 Copy Bill</button>
-          </div>
-        `;
-        card.querySelector("[data-resend]").addEventListener("click", () => {
-          const phone = cleanWhatsAppNumber(state.settings.whatsappNumber);
-          const text = ord.whatsappText || formatWhatsAppBill(ord);
-          window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-        });
-        card.querySelector("[data-copy]").addEventListener("click", () => {
-          copyToClipboard(ord.whatsappText || formatWhatsAppBill(ord));
-        });
-        el.historyList.appendChild(card);
-      });
+    document.querySelectorAll("[data-history-filter]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.historyFilter === state.historyFilter);
+    });
+
+    const filteredOrders = state.orders.filter((o) => {
+      if (state.historyFilter === "waiting") return !o.takenByCustomer;
+      if (state.historyFilter === "taken") return Boolean(o.takenByCustomer);
+      return true;
+    });
+
+    if (filteredOrders.length === 0) {
+      el.historyList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">No orders in this view yet.</p>`;
+      return;
     }
 
-    el.historyModal.classList.remove("hidden");
+    el.historyList.innerHTML = "";
+    filteredOrders.forEach((ord) => {
+      const card = document.createElement("div");
+      card.className = `history-card${ord.takenByCustomer ? " is-taken" : ""}`;
+      const summary = (ord.items || [])
+        .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
+        .join(", ");
+
+      const statusBadge = ord.takenByCustomer
+        ? `<span class="status-badge taken">✅ Taken by Customer${ord.takenAt ? ` • ${escapeHtml(ord.takenAt)}` : ""}</span>`
+        : `<span class="status-badge waiting">⏳ Waiting for Customer</span>`;
+
+      card.innerHTML = `
+        <div class="history-card-top">
+          <div>
+            <strong>#${escapeHtml(ord.orderNumber)}</strong> • ${escapeHtml(ord.orderType)}
+            ${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
+          </div>
+          <div>
+            <span class="card-cat-tag">${escapeHtml(ord.paymentMode)}</span>
+            <strong>${formatCurrency(ord.total)}</strong>
+          </div>
+        </div>
+        <div class="history-card-top">
+          <div class="history-items-summary">🕒 ${escapeHtml(ord.timestampText)}${ord.editedAt ? ` (Edited: ${escapeHtml(ord.editedAt)})` : ""}</div>
+          ${statusBadge}
+        </div>
+        <div class="history-items-summary">${escapeHtml(summary)}</div>
+        <div class="history-actions">
+          <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
+            ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
+          </button>
+          <button type="button" class="btn btn-edit-order" data-edit>✏️ Edit</button>
+          <button type="button" class="btn btn-outline-sm" data-copy>📋 Copy</button>
+          <button type="button" class="btn btn-ghost-danger" data-delete>🗑️ Delete</button>
+        </div>
+      `;
+
+      card.querySelector("[data-toggle-taken]").addEventListener("click", () => {
+        toggleOrderTaken(ord.orderNumber);
+      });
+      card.querySelector("[data-edit]").addEventListener("click", () => {
+        startEditingOrder(ord.orderNumber);
+      });
+      card.querySelector("[data-copy]").addEventListener("click", () => {
+        copyToClipboard(formatBillText(ord));
+      });
+      card.querySelector("[data-delete]").addEventListener("click", () => {
+        requestDeleteWithPassword({ type: "single", orderNumber: ord.orderNumber });
+      });
+
+      el.historyList.appendChild(card);
+    });
+  }
+
+  // --- Email All Previous Orders ---
+  function buildAllOrdersEmailReport() {
+    const shop = state.settings.shopName || "CRAVORY CAFE";
+    const totalSales = state.orders.reduce((s, o) => s + (o.total || 0), 0);
+    const takenCount = state.orders.filter((o) => o.takenByCustomer).length;
+    const waitingCount = state.orders.length - takenCount;
+
+    const lines = [];
+    lines.push(`${shop} - ALL ORDERS REPORT`);
+    lines.push(`Generated At: ${formatTimestamp(new Date())}`);
+    lines.push(`Total Orders: ${state.orders.length} (Taken: ${takenCount}, Waiting: ${waitingCount})`);
+    lines.push(`Total Revenue: Rs.${totalSales}`);
+    lines.push(`========================================`);
+    lines.push("");
+
+    state.orders.forEach((ord, idx) => {
+      const itemsText = (ord.items || [])
+        .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""} [Rs.${i.unitPrice * i.qty}]`)
+        .join(", ");
+      const pickupText = ord.takenByCustomer
+        ? `Taken${ord.takenAt ? ` at ${ord.takenAt}` : ""}`
+        : "Waiting for Customer";
+
+      lines.push(`${idx + 1}. Bill #${ord.orderNumber} | ${ord.timestampText}`);
+      lines.push(`   Type: ${ord.orderType}${ord.customerName ? ` | Customer: ${ord.customerName}` : ""}`);
+      lines.push(`   Status: ${pickupText} | Payment: ${ord.paymentMode} | Total: Rs.${ord.total}`);
+      lines.push(`   Items: ${itemsText}`);
+      if (ord.notes) lines.push(`   Note: ${ord.notes}`);
+      lines.push("");
+    });
+
+    return lines.join("\n");
+  }
+
+  async function triggerEmailAllOrders() {
+    if (state.orders.length === 0) {
+      showToast("No saved orders to email yet!");
+      return;
+    }
+
+    const reportText = buildAllOrdersEmailReport();
+    const subject = `${state.settings.shopName || "Cravory Cafe"} - Orders Report (${state.orders.length} Orders)`;
+    const web3Key = (state.settings.web3formsKey || "").trim();
+    const ownerEmail = (state.settings.ownerEmail || "").trim();
+
+    // 1. Direct background email via Web3Forms if configured
+    if (web3Key) {
+      const btns = [el.emailOrdersTopBtn, el.emailAllOrdersBtn];
+      btns.forEach((b) => (b.disabled = true));
+      showToast("Sending email report...");
+
+      try {
+        const res = await fetch("https://api.web3forms.com/submit", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json"
+          },
+          body: JSON.stringify({
+            access_key: web3Key,
+            subject,
+            from_name: state.settings.shopName || "Cravory Cafe POS",
+            email: ownerEmail || "orders@cravorycafe.local",
+            message: reportText
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          showToast(`📧 Email sent with all ${state.orders.length} orders!`);
+          return;
+        }
+        throw new Error(data.message || "Email failed");
+      } catch (err) {
+        showToast(`Email failed: ${err.message}`);
+      } finally {
+        btns.forEach((b) => (b.disabled = false));
+      }
+      return;
+    }
+
+    // 2. Fallback: Open email app pre-filled (mailto:) + copy full report to clipboard
+    if (!ownerEmail) {
+      showToast("Add your Email (and optional Web3Forms Key) in Menu / Setup!");
+      openSettingsModal();
+      return;
+    }
+
+    copyToClipboard(reportText, true);
+    const maxMailtoBody = 1750;
+    const mailBody =
+      reportText.length > maxMailtoBody
+        ? `${reportText.slice(0, maxMailtoBody)}\n\n... (Full report copied to clipboard — paste if needed, or add a free Web3Forms key in Menu / Setup for full background emails.)`
+        : reportText;
+
+    const mailtoUrl = `mailto:${encodeURIComponent(ownerEmail)}?subject=${encodeURIComponent(
+      subject
+    )}&body=${encodeURIComponent(mailBody)}`;
+    window.location.href = mailtoUrl;
+    showToast("📧 Email app opened! Full report also copied to clipboard.");
+  }
+
+  function downloadOrdersCsv() {
+    if (state.orders.length === 0) {
+      showToast("No orders to export yet!");
+      return;
+    }
+
+    const headers = [
+      "Bill No",
+      "Order Time",
+      "Order Type",
+      "Customer",
+      "Phone",
+      "Status",
+      "Taken At",
+      "Payment Mode",
+      "Items",
+      "Subtotal",
+      "Discount",
+      "Total"
+    ];
+
+    const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+
+    const rows = state.orders.map((o) => {
+      const itemsSummary = (o.items || [])
+        .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
+        .join("; ");
+      return [
+        o.orderNumber,
+        o.timestampText,
+        o.orderType,
+        o.customerName || "",
+        o.customerPhone || "",
+        o.takenByCustomer ? "Taken by Customer" : "Waiting",
+        o.takenAt || "",
+        o.paymentMode,
+        itemsSummary,
+        o.subtotal,
+        o.discount || 0,
+        o.total
+      ]
+        .map(escapeCsv)
+        .join(",");
+    });
+
+    const csvContent = [headers.map(escapeCsv).join(","), ...rows].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `cravory-orders-${getTodayDateKey()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast("Downloaded orders CSV!");
   }
 
   // --- Settings & Price Editor ---
   function openSettingsModal() {
     el.shopNameSetting.value = state.settings.shopName;
-    el.whatsappSetting.value = state.settings.whatsappNumber;
-    el.greenApiUrlSetting.value = state.settings.greenApiUrl || "";
-    el.greenIdSetting.value = state.settings.greenIdInstance || "";
-    el.greenTokenSetting.value = state.settings.greenApiToken || "";
-    el.callmebotKeySetting.value = state.settings.callmebotApiKey || "";
+    el.ownerEmailSetting.value = state.settings.ownerEmail || "";
+    el.web3formsKeySetting.value = state.settings.web3formsKey || "";
+    el.currentPasswordSetting.value = "";
+    el.newPasswordSetting.value = "";
     renderMenuEditor();
     el.settingsModal.classList.remove("hidden");
   }
@@ -1070,21 +1120,28 @@
 
   function saveSettingsAndPrices() {
     const newShop = el.shopNameSetting.value.trim() || "CRAVORY CAFE";
-    const newPhone = cleanWhatsAppNumber(el.whatsappSetting.value);
-    const greenApiUrl = el.greenApiUrlSetting.value.trim();
-    const greenIdInstance = el.greenIdSetting.value.trim();
-    const greenApiToken = el.greenTokenSetting.value.trim();
-    const newApiKey = el.callmebotKeySetting.value.trim();
+    const ownerEmail = el.ownerEmailSetting.value.trim();
+    const web3formsKey = el.web3formsKeySetting.value.trim();
+
+    let nextPassword = state.settings.deletePassword || DEFAULT_DELETE_PASSWORD;
+    const currentPwd = el.currentPasswordSetting.value;
+    const newPwd = el.newPasswordSetting.value.trim();
+
+    if (newPwd) {
+      if (currentPwd !== nextPassword) {
+        showToast("❌ Current delete password is wrong. Password not changed.");
+        return;
+      }
+      nextPassword = newPwd;
+    }
+
     state.settings = {
       shopName: newShop,
-      whatsappNumber: newPhone,
-      greenApiUrl,
-      greenIdInstance,
-      greenApiToken,
-      callmebotApiKey: newApiKey
+      ownerEmail,
+      web3formsKey,
+      deletePassword: nextPassword
     };
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
-    updateWaIndicator();
 
     const overrides = loadMenuOverrides();
     el.menuEditorList.querySelectorAll("input").forEach((inp) => {
@@ -1116,25 +1173,25 @@
   }
 
   // --- Utilities ---
-  function copyToClipboard(text) {
+  function copyToClipboard(text, silent = false) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
-        () => showToast("Bill copied to clipboard!"),
-        () => fallbackCopy(text)
+        () => { if (!silent) showToast("Bill copied to clipboard!"); },
+        () => fallbackCopy(text, silent)
       );
     } else {
-      fallbackCopy(text);
+      fallbackCopy(text, silent);
     }
   }
 
-  function fallbackCopy(text) {
+  function fallbackCopy(text, silent = false) {
     const ta = document.createElement("textarea");
     ta.value = text;
     document.body.appendChild(ta);
     ta.select();
     document.execCommand("copy");
     document.body.removeChild(ta);
-    showToast("Bill copied to clipboard!");
+    if (!silent) showToast("Bill copied to clipboard!");
   }
 
   let toastTimer = null;
@@ -1142,7 +1199,7 @@
     el.toast.textContent = msg;
     el.toast.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.toast.classList.add("hidden"), 2400);
+    toastTimer = setTimeout(() => el.toast.classList.add("hidden"), 2600);
   }
 
   function escapeHtml(str) {
@@ -1198,19 +1255,29 @@
       showToast("Current bill cleared");
     });
 
-    el.sendWhatsappBtn.addEventListener("click", () => sendOrderOnWhatsApp(false));
-    el.previewSendWaBtn.addEventListener("click", () => sendOrderOnWhatsApp(false));
-    el.waStatusBtn.addEventListener("click", () => openWaModal(state.cart.length > 0));
+    el.saveOrderBtn.addEventListener("click", saveCurrentOrder);
+    el.previewSaveOrderBtn.addEventListener("click", saveCurrentOrder);
 
     el.previewBillBtn.addEventListener("click", () => {
-      const bill = buildBillData(new Date());
-      el.receiptPreviewText.textContent = formatWhatsAppBill(bill);
+      const existing = state.editingOrderNumber
+        ? state.orders.find((o) => o.orderNumber === state.editingOrderNumber)
+        : null;
+      const bill = buildBillData(new Date(), existing);
+      el.receiptPreviewText.textContent = formatBillText(bill);
       el.previewModal.classList.remove("hidden");
     });
 
+    el.cancelEditBtn.addEventListener("click", () => {
+      resetCurrentOrder();
+      showToast("Cancelled order edit");
+    });
+
     el.copyBillBtn.addEventListener("click", () => {
-      const bill = buildBillData(new Date());
-      copyToClipboard(formatWhatsAppBill(bill));
+      const existing = state.editingOrderNumber
+        ? state.orders.find((o) => o.orderNumber === state.editingOrderNumber)
+        : null;
+      const bill = buildBillData(new Date(), existing);
+      copyToClipboard(formatBillText(bill));
     });
 
     el.printReceiptBtn.addEventListener("click", () => window.print());
@@ -1266,16 +1333,33 @@
       el.customModal.classList.add("hidden");
     });
 
-    // History & Settings
+    // History, Filter, Email & Password Delete
     el.historyBtn.addEventListener("click", openHistoryModal);
-    el.clearHistoryBtn.addEventListener("click", () => {
-      state.orders = [];
-      localStorage.removeItem(STORAGE_KEYS.ORDERS);
-      updateHistoryBadge();
-      openHistoryModal();
-      showToast("Order history cleared");
+    el.emailOrdersTopBtn.addEventListener("click", triggerEmailAllOrders);
+    el.emailAllOrdersBtn.addEventListener("click", triggerEmailAllOrders);
+    el.downloadCsvBtn.addEventListener("click", downloadOrdersCsv);
+
+    document.querySelectorAll("[data-history-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.historyFilter = btn.dataset.historyFilter;
+        renderHistoryModalContent();
+      });
     });
 
+    el.clearHistoryBtn.addEventListener("click", () => {
+      if (state.orders.length === 0) {
+        showToast("Order history is already empty");
+        return;
+      }
+      requestDeleteWithPassword({ type: "all" });
+    });
+
+    el.confirmDeleteBtn.addEventListener("click", executeConfirmedDelete);
+    el.deletePasswordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") executeConfirmedDelete();
+    });
+
+    // Settings
     el.settingsBtn.addEventListener("click", openSettingsModal);
     el.saveSettingsBtn.addEventListener("click", saveSettingsAndPrices);
     el.resetMenuBtn.addEventListener("click", () => {
