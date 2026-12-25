@@ -108,7 +108,6 @@
     emailAllOrdersBtn: document.getElementById("emailAllOrdersBtn"),
     printAllOrdersBtn: document.getElementById("printAllOrdersBtn"),
     downloadCsvBtn: document.getElementById("downloadCsvBtn"),
-    clearHistoryBtn: document.getElementById("clearHistoryBtn"),
     archiveBtn: document.getElementById("archiveBtn"),
     openArchiveFromTodayBtn: document.getElementById("openArchiveFromTodayBtn"),
     archiveModal: document.getElementById("archiveModal"),
@@ -938,7 +937,9 @@
 
   // --- Order History, Taken Status & Password Delete ---
   function updateHistoryBadge() {
-    const todayCount = state.orders.filter(isOrderToday).length;
+    const todayCount = state.orders.filter(
+      (o) => isOrderToday(o) && o.paymentMode !== "Canceled"
+    ).length;
     el.todayCountBadge.textContent = todayCount;
   }
 
@@ -954,6 +955,39 @@
     const idxArch = state.archive.orders.findIndex(match);
     if (idxArch !== -1) state.archive.orders[idxArch] = updatedOrder;
     saveOrdersToStorage();
+  }
+
+  async function cancelOrRestoreOrder(orderId, orderNumber) {
+    const order = findOrderEverywhere(orderId, orderNumber);
+    if (!order) return;
+
+    const currentlyCanceled = order.paymentMode === "Canceled";
+    if (!currentlyCanceled) {
+      if (!window.confirm(`Mark Order #${order.orderNumber} as Canceled?`)) {
+        return;
+      }
+      order.paymentMode = "Canceled";
+      order.takenByCustomer = false;
+      order.takenAt = null;
+    } else {
+      order.paymentMode = "Pending";
+    }
+
+    order.editedAt = formatTimestamp(new Date());
+    order.billText = formatBillText(order);
+    syncOrderUpdateAcrossViews(order);
+    if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+    if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
+
+    postDbAction({ action: "updateOrder", order }).catch((err) =>
+      showToast(`DB sync failed: ${err.message}`)
+    );
+
+    showToast(
+      currentlyCanceled
+        ? `↩ Order #${order.orderNumber} restored as Unpaid (Pending)`
+        : `❌ Order #${order.orderNumber} marked Canceled`
+    );
   }
 
   async function markOrderAsPaid(orderId, orderNumber, method) {
@@ -1072,40 +1106,69 @@
     }
   }
 
-  function createOrderCardElement(ord) {
+  function createOrderCardElement(ord, options = {}) {
+    const allowDelete = Boolean(options.allowDelete);
+    const isCanceled = ord.paymentMode === "Canceled";
     const isUnpaid = ord.paymentMode === "Pending";
     const card = document.createElement("div");
-    card.className = `history-card${ord.takenByCustomer ? " is-taken" : ""}${isUnpaid ? " is-unpaid" : ""}`;
+    card.className = `history-card${ord.takenByCustomer && !isCanceled ? " is-taken" : ""}${
+      isUnpaid ? " is-unpaid" : ""
+    }${isCanceled ? " is-canceled" : ""}`;
     const summary = (ord.items || [])
       .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
       .join(", ");
 
-    const statusBadge = ord.takenByCustomer
-      ? `<span class="status-badge taken">✅ Taken${ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""}</span>`
-      : `<span class="status-badge waiting">⏳ Waiting</span>`;
+    let statusBadge = "";
+    if (isCanceled) {
+      statusBadge = `<span class="status-badge canceled">❌ Canceled</span>`;
+    } else if (ord.takenByCustomer) {
+      statusBadge = `<span class="status-badge taken">✅ Taken${
+        ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""
+      }</span>`;
+    } else {
+      statusBadge = `<span class="status-badge waiting">⏳ Waiting</span>`;
+    }
 
-    const paymentBadge = isUnpaid
-      ? `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`
-      : `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.74rem;padding:3px 9px;">${escapeHtml(ord.paymentMode)}</span>`;
+    let paymentBadge = "";
+    if (isCanceled) {
+      paymentBadge = "";
+    } else if (isUnpaid) {
+      paymentBadge = `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`;
+    } else {
+      paymentBadge = `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.74rem;padding:3px 9px;">${escapeHtml(
+        ord.paymentMode
+      )}</span>`;
+    }
 
-    const collectPayHtml = isUnpaid
-      ? `<div class="collect-pay-bar">
-          <span class="collect-pay-label">Payment received?</span>
-          <button type="button" class="btn btn-collect-pay" data-pay="Cash">💵 Paid Cash</button>
-          <button type="button" class="btn btn-collect-pay" data-pay="UPI">📱 Paid UPI</button>
-          <button type="button" class="btn btn-collect-pay" data-pay="Card">💳 Paid Card</button>
-        </div>`
-      : "";
+    const collectPayHtml =
+      isUnpaid && !isCanceled
+        ? `<div class="collect-pay-bar">
+            <span class="collect-pay-label">Payment received?</span>
+            <button type="button" class="btn btn-collect-pay" data-pay="Cash">💵 Paid Cash</button>
+            <button type="button" class="btn btn-collect-pay" data-pay="UPI">📱 Paid UPI</button>
+            <button type="button" class="btn btn-collect-pay" data-pay="Card">💳 Paid Card</button>
+          </div>`
+        : "";
 
     const noteHtml = ord.notes
       ? `<div class="history-note">📝 <strong>Note:</strong> ${escapeHtml(ord.notes)}</div>`
+      : "";
+
+    const cancelOrRestoreBtn = isCanceled
+      ? `<button type="button" class="btn btn-restore-order" data-cancel-toggle>↩ Restore</button>`
+      : `<button type="button" class="btn btn-cancel-order" data-cancel-toggle>❌ Cancel Order</button>`;
+
+    const deleteBtnHtml = allowDelete
+      ? `<button type="button" class="btn btn-delete-order" data-delete>🗑️ Delete</button>`
       : "";
 
     card.innerHTML = `
       <div class="history-card-top">
         <div>
           <div class="history-bill-title">
-            #${escapeHtml(ord.orderNumber)} • ${escapeHtml(ord.orderType)}${ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""}
+            #${escapeHtml(ord.orderNumber)} • ${escapeHtml(ord.orderType)}${
+      ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""
+    }
           </div>
           <div class="history-meta-sub">
             🕒 ${escapeHtml(ord.timestampText)}${ord.editedAt ? ` • Edited: ${escapeHtml(ord.editedAt)}` : ""}
@@ -1121,13 +1184,19 @@
       ${noteHtml}
       ${collectPayHtml}
       <div class="history-actions">
-        <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
-          ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
-        </button>
-        <button type="button" class="btn btn-edit-order" data-edit>✏️ Edit</button>
+        ${
+          !isCanceled
+            ? `<button type="button" class="btn btn-taken-toggle${
+                ord.takenByCustomer ? " taken" : ""
+              }" data-toggle-taken>
+                ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
+              </button>`
+            : ""
+        }
+        ${!isCanceled ? `<button type="button" class="btn btn-edit-order" data-edit>✏️ Edit</button>` : ""}
         <button type="button" class="btn btn-print-order" data-print>🖨️ Print</button>
         <button type="button" class="btn btn-print-order" data-copy>📋 Copy</button>
-        <button type="button" class="btn btn-delete-order" data-delete>🗑️ Delete</button>
+        ${allowDelete ? deleteBtnHtml : cancelOrRestoreBtn}
       </div>
     `;
 
@@ -1137,43 +1206,63 @@
       });
     });
 
-    card.querySelector("[data-toggle-taken]").addEventListener("click", () => {
-      toggleOrderTaken(ord.id, ord.orderNumber);
-    });
-    card.querySelector("[data-edit]").addEventListener("click", () => {
-      startEditingOrder(ord.id, ord.orderNumber);
-    });
+    const toggleTakenBtn = card.querySelector("[data-toggle-taken]");
+    if (toggleTakenBtn) {
+      toggleTakenBtn.addEventListener("click", () => {
+        toggleOrderTaken(ord.id, ord.orderNumber);
+      });
+    }
+    const editBtn = card.querySelector("[data-edit]");
+    if (editBtn) {
+      editBtn.addEventListener("click", () => {
+        startEditingOrder(ord.id, ord.orderNumber);
+      });
+    }
     card.querySelector("[data-print]").addEventListener("click", () => {
       openReceiptForPrint(formatBillText(ord));
     });
     card.querySelector("[data-copy]").addEventListener("click", () => {
       copyToClipboard(formatBillText(ord));
     });
-    card.querySelector("[data-delete]").addEventListener("click", () => {
-      requestDeleteWithPassword({ type: "single", id: ord.id, orderNumber: ord.orderNumber });
-    });
+
+    const cancelToggleBtn = card.querySelector("[data-cancel-toggle]");
+    if (cancelToggleBtn) {
+      cancelToggleBtn.addEventListener("click", () => {
+        cancelOrRestoreOrder(ord.id, ord.orderNumber);
+      });
+    }
+
+    const delBtn = card.querySelector("[data-delete]");
+    if (delBtn) {
+      delBtn.addEventListener("click", () => {
+        requestDeleteWithPassword({ type: "single", id: ord.id, orderNumber: ord.orderNumber });
+      });
+    }
 
     return card;
   }
 
   function renderHistoryModalContent() {
-    const todayOrders = state.orders.filter(isOrderToday);
-    const todayTotal = todayOrders.reduce((s, o) => s + (o.total || 0), 0);
-    const waitingCount = todayOrders.filter((o) => !o.takenByCustomer).length;
-    const takenCount = todayOrders.filter((o) => o.takenByCustomer).length;
-    const cashTotal = todayOrders
+    const todayOrdersAll = state.orders.filter(isOrderToday);
+    const activeTodayOrders = todayOrdersAll.filter((o) => o.paymentMode !== "Canceled");
+    const canceledTodayCount = todayOrdersAll.length - activeTodayOrders.length;
+
+    const todayTotal = activeTodayOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const waitingCount = activeTodayOrders.filter((o) => !o.takenByCustomer).length;
+    const takenCount = activeTodayOrders.filter((o) => o.takenByCustomer).length;
+    const cashTotal = activeTodayOrders
       .filter((o) => o.paymentMode === "Cash")
       .reduce((s, o) => s + (o.total || 0), 0);
-    const upiTotal = todayOrders
+    const upiTotal = activeTodayOrders
       .filter((o) => o.paymentMode === "UPI")
       .reduce((s, o) => s + (o.total || 0), 0);
-    const unpaidOrders = todayOrders.filter((o) => o.paymentMode === "Pending");
+    const unpaidOrders = activeTodayOrders.filter((o) => o.paymentMode === "Pending");
     const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
     el.salesSummaryGrid.innerHTML = `
       <div class="stat-card">
         <div class="stat-label">Today's Orders</div>
-        <div class="stat-value">${todayOrders.length}</div>
+        <div class="stat-value">${activeTodayOrders.length}${canceledTodayCount ? ` <small style="font-size:0.72rem;color:#64748b;">(${canceledTodayCount} canceled)</small>` : ""}</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Today's Sales</div>
@@ -1205,7 +1294,9 @@
       btn.classList.toggle("active", btn.dataset.historyFilter === state.historyFilter);
     });
 
-    const filteredOrders = todayOrders.filter((o) => {
+    const filteredOrders = todayOrdersAll.filter((o) => {
+      if (state.historyFilter === "canceled") return o.paymentMode === "Canceled";
+      if (o.paymentMode === "Canceled") return state.historyFilter === "all";
       if (state.historyFilter === "waiting") return !o.takenByCustomer;
       if (state.historyFilter === "taken") return Boolean(o.takenByCustomer);
       if (state.historyFilter === "unpaid") return o.paymentMode === "Pending";
@@ -1219,7 +1310,9 @@
 
     el.historyList.innerHTML = "";
     const frag = document.createDocumentFragment();
-    filteredOrders.forEach((ord) => frag.appendChild(createOrderCardElement(ord)));
+    filteredOrders.forEach((ord) =>
+      frag.appendChild(createOrderCardElement(ord, { allowDelete: false }))
+    );
     el.historyList.appendChild(frag);
   }
 
@@ -1359,7 +1452,9 @@
 
       el.archiveList.innerHTML = "";
       const frag = document.createDocumentFragment();
-      orders.forEach((ord) => frag.appendChild(createOrderCardElement(ord)));
+      orders.forEach((ord) =>
+        frag.appendChild(createOrderCardElement(ord, { allowDelete: true }))
+      );
       el.archiveList.appendChild(frag);
     }
 
@@ -1371,14 +1466,16 @@
   // --- Email & CSV Export Helpers ---
   function buildOrdersEmailReport(ordersList, titleLabel = "TODAY'S ORDERS REPORT") {
     const shop = state.settings.shopName || "CRAVORY CAFE";
-    const totalSales = ordersList.reduce((s, o) => s + (o.total || 0), 0);
-    const takenCount = ordersList.filter((o) => o.takenByCustomer).length;
-    const waitingCount = ordersList.length - takenCount;
+    const activeOrders = ordersList.filter((o) => o.paymentMode !== "Canceled");
+    const totalSales = activeOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const takenCount = activeOrders.filter((o) => o.takenByCustomer).length;
+    const waitingCount = activeOrders.length - takenCount;
+    const canceledCount = ordersList.length - activeOrders.length;
 
     const lines = [];
     lines.push(`${shop} - ${titleLabel}`);
     lines.push(`Generated At: ${formatTimestamp(new Date())}`);
-    lines.push(`Total Orders: ${ordersList.length} (Taken: ${takenCount}, Waiting: ${waitingCount})`);
+    lines.push(`Active Orders: ${activeOrders.length} (Taken: ${takenCount}, Waiting: ${waitingCount}, Canceled: ${canceledCount})`);
     lines.push(`Total Revenue: Rs.${totalSales}`);
     lines.push(`========================================`);
     lines.push("");
@@ -1862,14 +1959,6 @@
         state.historyFilter = btn.dataset.historyFilter;
         renderHistoryModalContent();
       });
-    });
-
-    el.clearHistoryBtn.addEventListener("click", () => {
-      if (state.orders.filter(isOrderToday).length === 0) {
-        showToast("Today's orders are already empty");
-        return;
-      }
-      requestDeleteWithPassword({ type: "all" });
     });
 
     el.confirmDeleteBtn.addEventListener("click", executeConfirmedDelete);

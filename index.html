@@ -275,6 +275,7 @@
             <button type="button" class="filter-tab" data-history-filter="waiting">⏳ Waiting</button>
             <button type="button" class="filter-tab" data-history-filter="taken">✅ Taken</button>
             <button type="button" class="filter-tab" data-history-filter="unpaid">💸 Unpaid</button>
+            <button type="button" class="filter-tab" data-history-filter="canceled">❌ Canceled</button>
           </div>
           <div class="history-export-actions">
             <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue" type="button">📧 Email Today</button>
@@ -286,7 +287,7 @@
         <div id="historyList" class="history-list"></div>
       </div>
       <div class="modal-footer">
-        <button id="clearHistoryBtn" class="btn btn-ghost-danger" type="button">🔒 Clear Today's Orders</button>
+        <span class="modal-sub">Orders can only be deleted from All Orders</span>
         <button class="btn btn-outline close-modal" data-close="historyModal" type="button">Close</button>
       </div>
     </div>
@@ -332,6 +333,7 @@
               <option value="UPI">UPI</option>
               <option value="Card">Card</option>
               <option value="Pending">Unpaid (Pending)</option>
+              <option value="Canceled">Canceled</option>
             </select>
           </div>
           <div class="archive-field">

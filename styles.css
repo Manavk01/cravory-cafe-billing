@@ -1257,6 +1257,42 @@ input {
   border-left: 4px solid var(--danger);
 }
 
+.history-card.is-canceled {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  border-left: 4px solid #94a3b8;
+  opacity: 0.85;
+}
+
+.status-badge.canceled {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.btn-cancel-order {
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-left: auto;
+}
+
+.btn-cancel-order:hover {
+  background: #ffe4e6;
+}
+
+.btn-restore-order {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-left: auto;
+}
+
 .pay-badge-unpaid {
   font-size: 0.72rem;
   font-weight: 700;
