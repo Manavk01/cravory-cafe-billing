@@ -93,6 +93,7 @@
     salesSummaryGrid: document.getElementById("salesSummaryGrid"),
     historyList: document.getElementById("historyList"),
     emailAllOrdersBtn: document.getElementById("emailAllOrdersBtn"),
+    printAllOrdersBtn: document.getElementById("printAllOrdersBtn"),
     downloadCsvBtn: document.getElementById("downloadCsvBtn"),
     clearHistoryBtn: document.getElementById("clearHistoryBtn"),
     passwordModal: document.getElementById("passwordModal"),
@@ -731,6 +732,12 @@
     };
   }
 
+  function openReceiptForPrint(text) {
+    el.receiptPreviewText.textContent = text;
+    el.previewSaveOrderBtn.classList.add("hidden");
+    el.previewModal.classList.remove("hidden");
+  }
+
   function formatBillText(bill) {
     const lines = [];
     lines.push(`${bill.shopName} - ORDER BILL`);
@@ -1027,6 +1034,10 @@
         ? `<span class="status-badge taken">✅ Taken by Customer${ord.takenAt ? ` • ${escapeHtml(ord.takenAt)}` : ""}</span>`
         : `<span class="status-badge waiting">⏳ Waiting for Customer</span>`;
 
+      const noteHtml = ord.notes
+        ? `<div class="history-note">📝 Note: ${escapeHtml(ord.notes)}</div>`
+        : "";
+
       card.innerHTML = `
         <div class="history-card-top">
           <div>
@@ -1043,13 +1054,15 @@
           ${statusBadge}
         </div>
         <div class="history-items-summary">${escapeHtml(summary)}</div>
+        ${noteHtml}
         <div class="history-actions">
           <button type="button" class="btn btn-taken-toggle${ord.takenByCustomer ? " taken" : ""}" data-toggle-taken>
             ${ord.takenByCustomer ? "↩ Mark Waiting" : "✅ Mark Taken"}
           </button>
           <button type="button" class="btn btn-edit-order" data-edit>✏️ Edit</button>
-          <button type="button" class="btn btn-outline-sm" data-copy>📋 Copy</button>
-          <button type="button" class="btn btn-ghost-danger" data-delete>🗑️ Delete</button>
+          <button type="button" class="btn btn-print-order" data-print>🖨️ Print</button>
+          <button type="button" class="btn btn-print-order" data-copy>📋 Copy</button>
+          <button type="button" class="btn btn-delete-order" data-delete>🗑️ Delete</button>
         </div>
       `;
 
@@ -1058,6 +1071,9 @@
       });
       card.querySelector("[data-edit]").addEventListener("click", () => {
         startEditingOrder(ord.id, ord.orderNumber);
+      });
+      card.querySelector("[data-print]").addEventListener("click", () => {
+        openReceiptForPrint(formatBillText(ord));
       });
       card.querySelector("[data-copy]").addEventListener("click", () => {
         copyToClipboard(formatBillText(ord));
@@ -1421,6 +1437,7 @@
         : null;
       const bill = buildBillData(new Date(), existing);
       el.receiptPreviewText.textContent = formatBillText(bill);
+      el.previewSaveOrderBtn.classList.remove("hidden");
       el.previewModal.classList.remove("hidden");
     });
 
@@ -1494,6 +1511,13 @@
     el.historyBtn.addEventListener("click", openHistoryModal);
     el.emailOrdersTopBtn.addEventListener("click", triggerEmailAllOrders);
     el.emailAllOrdersBtn.addEventListener("click", triggerEmailAllOrders);
+    el.printAllOrdersBtn.addEventListener("click", () => {
+      if (state.orders.length === 0) {
+        showToast("No saved orders to print yet!");
+        return;
+      }
+      openReceiptForPrint(buildAllOrdersEmailReport());
+    });
     el.downloadCsvBtn.addEventListener("click", downloadOrdersCsv);
 
     document.querySelectorAll("[data-history-filter]").forEach((btn) => {

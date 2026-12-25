@@ -716,8 +716,8 @@ input {
   background: var(--primary-light);
   color: var(--primary-dark);
   border: 1px solid #bfd3fb;
-  padding: 6px 10px;
-  font-size: 0.78rem;
+  padding: 8px 12px;
+  font-size: 0.82rem;
 }
 
 .btn-edit-order:hover {
@@ -1058,6 +1058,11 @@ input {
   max-width: 720px;
 }
 
+.modal-card.modal-xl {
+  max-width: 980px;
+  max-height: 92vh;
+}
+
 .modal-header {
   display: flex;
   align-items: center;
@@ -1240,11 +1245,11 @@ input {
 
 .history-card {
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 15px 16px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .history-card.is-taken {
@@ -1256,9 +1261,9 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 700;
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
 }
 
@@ -1276,9 +1281,10 @@ input {
   background: #fef3c7;
   color: #92400e;
   border: 1px solid #fde68a;
-  padding: 6px 10px;
-  font-size: 0.78rem;
+  padding: 8px 12px;
+  font-size: 0.82rem;
   flex: 1;
+  min-width: 140px;
 }
 
 .btn-taken-toggle:hover {
@@ -1289,6 +1295,32 @@ input {
   background: #dcfce7;
   color: #166534;
   border-color: #86efac;
+}
+
+.btn-delete-order {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.btn-delete-order:hover {
+  background: #fecaca;
+}
+
+.btn-print-order {
+  background: #f8fafc;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.btn-print-order:hover {
+  background: var(--surface-soft);
 }
 
 .error-text {
@@ -1306,8 +1338,17 @@ input {
 }
 
 .history-items-summary {
-  font-size: 0.8rem;
+  font-size: 0.84rem;
   color: var(--text-muted);
+}
+
+.history-note {
+  font-size: 0.82rem;
+  color: #92400e;
+  background: #fef9c3;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 5px 9px;
 }
 
 .history-actions {
