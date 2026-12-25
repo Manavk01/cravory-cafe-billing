@@ -1111,6 +1111,16 @@ input {
   padding: 16px;
 }
 
+#orderDetailModal {
+  z-index: 88;
+}
+
+#previewModal,
+#confirmCancelModal,
+#passwordModal {
+  z-index: 95;
+}
+
 .modal-card {
   width: 100%;
   max-width: 500px;
