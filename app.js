@@ -124,13 +124,9 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS));
       if (saved && saved.whatsappNumber) {
-        const migratedPhone =
-          saved.whatsappNumber === "919818381087"
-            ? window.CRAVORY_CONFIG.whatsappNumber
-            : saved.whatsappNumber;
         return {
           shopName: saved.shopName || window.CRAVORY_CONFIG.shopName,
-          whatsappNumber: migratedPhone,
+          whatsappNumber: saved.whatsappNumber,
           greenApiUrl: saved.greenApiUrl || "",
           greenIdInstance: saved.greenIdInstance || "",
           greenApiToken: saved.greenApiToken || "",
