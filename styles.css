@@ -1262,22 +1262,36 @@ input {
 
 .option-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .option-btn {
   border: 1px solid var(--border);
   background: #ffffff;
   border-radius: 10px;
-  padding: 10px;
-  font-size: 0.84rem;
+  padding: 11px 13px;
+  min-height: 46px;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+}
+
+.option-btn span:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+@media (max-width: 440px) {
+  .option-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .option-btn.selected {
