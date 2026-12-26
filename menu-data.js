@@ -20,6 +20,7 @@ window.CRAVORY_CATEGORIES = [
   { id: "exotic-shake", name: "Exotic Shakes", group: "Shakes", icon: "🥤" },
   { id: "classic-shake", name: "Classic Shakes", group: "Shakes", icon: "🥛" },
   { id: "sandwich", name: "Sandwich", group: "Food", icon: "🥪" },
+  { id: "wraps", name: "Wraps", group: "Food", icon: "🌯" },
   { id: "pizza", name: "Pizza", group: "Food", icon: "🍕" },
   { id: "burger", name: "Burger", group: "Food", icon: "🍔" },
   { id: "fries", name: "Fries", group: "Food", icon: "🍟" },
@@ -122,6 +123,50 @@ window.DEFAULT_MENU_ITEMS = [
   { id: "sw-3", category: "sandwich", name: "Aloo Tikki & Cheese Grill", price: 150 },
   { id: "sw-4", category: "sandwich", name: "Paneer Makhani Grill", price: 170 },
 
+  // WRAPS
+  {
+    id: "wr-1",
+    category: "wraps",
+    name: "Veggie Wrap",
+    price: 140,
+    allowQuickBase: true,
+    variantTitle: "Choose Your Tortilla Wrap",
+    variants: [
+      { name: "Classic Tortilla", price: 0 },
+      { name: "Spinach Wrap", price: 40 },
+      { name: "Multigrain Wrap", price: 40 },
+      { name: "Beetroot Wrap", price: 40 }
+    ]
+  },
+  {
+    id: "wr-2",
+    category: "wraps",
+    name: "Aloo Wrap",
+    price: 170,
+    allowQuickBase: true,
+    variantTitle: "Choose Your Tortilla Wrap",
+    variants: [
+      { name: "Classic Tortilla", price: 0 },
+      { name: "Spinach Wrap", price: 40 },
+      { name: "Multigrain Wrap", price: 40 },
+      { name: "Beetroot Wrap", price: 40 }
+    ]
+  },
+  {
+    id: "wr-3",
+    category: "wraps",
+    name: "Paneer Wrap",
+    price: 190,
+    allowQuickBase: true,
+    variantTitle: "Choose Your Tortilla Wrap",
+    variants: [
+      { name: "Classic Tortilla", price: 0 },
+      { name: "Spinach Wrap", price: 40 },
+      { name: "Multigrain Wrap", price: 40 },
+      { name: "Beetroot Wrap", price: 40 }
+    ]
+  },
+
   // PIZZA
   { id: "pz-1", category: "pizza", name: "Cheese Pizza", price: 100 },
   { id: "pz-2", category: "pizza", name: "Veg Pizza", price: 110 },
@@ -143,6 +188,24 @@ window.DEFAULT_MENU_ITEMS = [
     name: "Paneer Burger",
     price: 110,
     addons: [{ name: "Add Cheese Slice", price: 20 }]
+  },
+  {
+    id: "bg-4",
+    category: "burger",
+    name: "Veg Deluxe Burger",
+    price: 180
+  },
+  {
+    id: "bg-5",
+    category: "burger",
+    name: "Mexican Burger",
+    price: 170
+  },
+  {
+    id: "bg-6",
+    category: "burger",
+    name: "Avocado Veg Burger",
+    price: 180
   },
   {
     id: "bg-3",

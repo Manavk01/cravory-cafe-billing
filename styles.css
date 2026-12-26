@@ -706,23 +706,27 @@ input {
 .card-actions {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: stretch;
 }
 
 .add-pill {
   flex: 1;
+  min-width: 0;
+  min-height: 36px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
   color: var(--text);
   border-radius: 9px;
-  padding: 8px 10px;
-  font-size: 0.82rem;
+  padding: 7px 9px;
+  font-size: 0.79rem;
   font-weight: 700;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
+  white-space: nowrap;
   transition: all 0.14s ease;
 }
 

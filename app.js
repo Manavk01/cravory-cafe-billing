@@ -712,6 +712,17 @@
           <span>${formatCurrency(item.sizes.Large)}</span>
         </button>
       `;
+    } else if (item.variants && item.allowQuickBase) {
+      actionsHtml = `
+        <button type="button" class="add-pill primary-fill" data-action="add-plain">
+          <span>Classic</span>
+          <span>${formatCurrency(item.price)}</span>
+        </button>
+        <button type="button" class="add-pill" data-action="open-modal">
+          <span class="size-lbl">Tortilla</span>
+          <span>+₹40</span>
+        </button>
+      `;
     } else if (item.variants) {
       actionsHtml = `
         <button type="button" class="add-pill primary-fill" data-action="open-modal">
@@ -721,13 +732,17 @@
       `;
     } else if (item.addons && item.addons.length > 0) {
       const addon = item.addons[0];
+      const shortAddon = addon.name
+        .replace("Add Cheese Slice", "+Cheese")
+        .replace("Add ", "+")
+        .replace("Extra Dip", "+Dip");
       actionsHtml = `
         <button type="button" class="add-pill primary-fill" data-action="add-plain">
           <span>Add</span>
           <span>${formatCurrency(item.price)}</span>
         </button>
         <button type="button" class="add-pill" data-action="add-with-addon" title="${escapeHtml(addon.name)}">
-          <span class="size-lbl">+${escapeHtml(addon.name.replace("Add ", ""))}</span>
+          <span class="size-lbl">${escapeHtml(shortAddon)}</span>
           <span>${formatCurrency(item.price + addon.price)}</span>
         </button>
       `;
@@ -960,11 +975,16 @@
     saveDraftCart();
   }
 
+  function normalizeVariantOption(v) {
+    return typeof v === "string" ? { name: v, price: 0 } : v;
+  }
+
   // --- Variant / Add-on Modal ---
   function openItemModal(item) {
+    const firstVar = item.variants && item.variants.length ? normalizeVariantOption(item.variants[0]).name : "";
     state.modalSelection = {
       item,
-      variant: item.variants ? item.variants[0] : "",
+      variant: firstVar,
       selectedAddons: new Set()
     };
 
@@ -979,11 +999,14 @@
     let html = "";
 
     if (item.variants && item.variants.length) {
-      html += `<div><div class="modal-group-title">Select Flavor / Style</div><div class="option-grid">`;
-      item.variants.forEach((v) => {
-        html += `<button type="button" class="option-btn${variant === v ? " selected" : ""}" data-variant="${escapeHtml(v)}">
-          <span>${escapeHtml(v)}</span>
-          <span>${variant === v ? "✓" : ""}</span>
+      const groupHeading = item.variantTitle || "Select Flavor / Style";
+      html += `<div><div class="modal-group-title">${escapeHtml(groupHeading)}</div><div class="option-grid">`;
+      item.variants.forEach((raw) => {
+        const v = normalizeVariantOption(raw);
+        const rightText = v.price > 0 ? `+${formatCurrency(v.price)}` : variant === v.name ? "✓" : "";
+        html += `<button type="button" class="option-btn${variant === v.name ? " selected" : ""}" data-variant="${escapeHtml(v.name)}">
+          <span>${escapeHtml(v.name)}</span>
+          <span>${rightText}</span>
         </button>`;
       });
       html += `</div></div>`;
@@ -1026,8 +1049,12 @@
   }
 
   function getModalCurrentPrice() {
-    const { item, selectedAddons } = state.modalSelection;
+    const { item, variant, selectedAddons } = state.modalSelection;
     let total = item.price;
+    if (item.variants && variant) {
+      const matched = item.variants.map(normalizeVariantOption).find((v) => v.name === variant);
+      if (matched && matched.price > 0) total += matched.price;
+    }
     if (item.addons) {
       item.addons.forEach((ad) => {
         if (selectedAddons.has(ad.name)) total += ad.price;
