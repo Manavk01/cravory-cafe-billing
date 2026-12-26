@@ -133,6 +133,7 @@
     archivePrevBtn: document.getElementById("archivePrevBtn"),
     archivePageIndicator: document.getElementById("archivePageIndicator"),
     archiveNextBtn: document.getElementById("archiveNextBtn"),
+    archiveDeleteFilteredBtn: document.getElementById("archiveDeleteFilteredBtn"),
     passwordModal: document.getElementById("passwordModal"),
     passwordModalSub: document.getElementById("passwordModalSub"),
     deletePasswordInput: document.getElementById("deletePasswordInput"),
@@ -1221,9 +1222,17 @@
     state.pendingDeleteAction = action;
     el.deletePasswordInput.value = "";
     el.passwordErrorText.classList.add("hidden");
+    const rangeLabel =
+      action.type === "archiveFiltered"
+        ? state.archive.fromDate || state.archive.toDate
+          ? `${state.archive.fromDate || "Start"} to ${state.archive.toDate || "Now"}`
+          : "All Matching Orders"
+        : "";
     el.passwordModalSub.textContent =
       action.type === "all"
         ? "Enter password to delete ALL order history"
+        : action.type === "archiveFiltered"
+        ? `Enter Admin password to delete ${state.archive.totalCount} filtered order(s) (${rangeLabel})`
         : `Enter password to delete Order #${action.orderNumber}`;
     el.passwordModal.classList.remove("hidden");
     setTimeout(() => el.deletePasswordInput.focus(), 50);
@@ -1245,12 +1254,25 @@
     if (state.dbConnected) {
       el.confirmDeleteBtn.disabled = true;
       try {
-        const { startIso, endIso } = getTodayRangeIso();
-        await postDbAction(
-          action.type === "all"
-            ? { action: "clearOrders", password: entered, startIso, endIso }
-            : { action: "deleteOrder", id: action.id, password: entered }
-        );
+        if (action.type === "archiveFiltered") {
+          const { startIso, endIso } = getDayRangeIso(state.archive.fromDate, state.archive.toDate);
+          await postDbAction({
+            action: "clearOrders",
+            password: entered,
+            startIso,
+            endIso,
+            payment: state.archive.payment,
+            taken: state.archive.taken,
+            search: state.archive.search
+          });
+        } else {
+          const { startIso, endIso } = getTodayRangeIso();
+          await postDbAction(
+            action.type === "all"
+              ? { action: "clearOrders", password: entered, startIso, endIso }
+              : { action: "deleteOrder", id: action.id, password: entered }
+          );
+        }
       } catch (err) {
         el.confirmDeleteBtn.disabled = false;
         if (err.wrongPassword) {
@@ -1268,6 +1290,17 @@
       state.orders = state.orders.filter((o) => !isOrderToday(o));
       saveOrdersToStorage();
       showToast("Today's orders cleared");
+    } else if (action.type === "archiveFiltered") {
+      const idsToRemove = new Set(getLocalFilteredArchiveMatches().map((o) => o.id));
+      state.orders = state.orders.filter((o) => !idsToRemove.has(o.id));
+      saveOrdersToStorage();
+      state.archive.orders = [];
+      state.archive.totalCount = 0;
+      showToast("Filtered orders deleted from database!");
+      if (state.dbConnected) {
+        syncFromDatabase(true);
+      }
+      loadArchivePage(1);
     } else if (action.type === "single") {
       const keep = (o) => (action.id ? o.id !== action.id : o.orderNumber !== action.orderNumber);
       state.orders = state.orders.filter(keep);
@@ -1280,7 +1313,9 @@
     state.pendingDeleteAction = null;
     el.passwordModal.classList.add("hidden");
     if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
-    if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
+    if (!el.archiveModal.classList.contains("hidden") && action.type !== "archiveFiltered") {
+      renderArchiveList();
+    }
   }
 
   function openHistoryModal() {
@@ -1680,6 +1715,69 @@
     }
   }
 
+  function getLocalFilteredArchiveMatches() {
+    const { startIso, endIso } = getDayRangeIso(state.archive.fromDate, state.archive.toDate);
+    const qLower = (state.archive.search || "").toLowerCase();
+    const startMs = startIso ? new Date(startIso).getTime() : null;
+    const endMs = endIso ? new Date(endIso).getTime() : null;
+
+    return state.orders.filter((o) => {
+      const t = o.timestampIso ? new Date(o.timestampIso).getTime() : 0;
+      if (startMs && t < startMs) return false;
+      if (endMs && t > endMs) return false;
+      if (state.archive.payment !== "all" && o.paymentMode !== state.archive.payment) return false;
+      if (state.archive.taken === "waiting" && o.takenByCustomer) return false;
+      if (state.archive.taken === "taken" && !o.takenByCustomer) return false;
+      if (qLower) {
+        const hay = `${o.orderNumber} ${o.customerName || ""} ${o.customerPhone || ""} ${o.notes || ""}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+  }
+
+  async function exportAllArchiveMatchesCsv() {
+    if (state.archive.totalCount === 0) {
+      showToast("No matching orders to export!");
+      return;
+    }
+
+    if (state.dbConnected && state.archive.totalCount > state.archive.orders.length) {
+      el.archiveCsvBtn.disabled = true;
+      showToast(`Preparing CSV for ${state.archive.totalCount} orders...`);
+      try {
+        const { startIso, endIso } = getDayRangeIso(state.archive.fromDate, state.archive.toDate);
+        const qs = new URLSearchParams({
+          mode: "archive",
+          export: "1",
+          pageSize: "5000"
+        });
+        if (startIso) qs.set("startIso", startIso);
+        if (endIso) qs.set("endIso", endIso);
+        if (state.archive.search) qs.set("search", state.archive.search);
+        if (state.archive.payment !== "all") qs.set("payment", state.archive.payment);
+        if (state.archive.taken !== "all") qs.set("taken", state.archive.taken);
+
+        const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          downloadOrdersCsv(data.orders || [], "cravory-filtered-orders");
+          return;
+        }
+      } catch (err) {
+        showToast(`CSV export failed: ${err.message}`);
+      } finally {
+        el.archiveCsvBtn.disabled = false;
+      }
+      return;
+    }
+
+    const listToExport = state.dbConnected
+      ? state.archive.orders
+      : getLocalFilteredArchiveMatches();
+    downloadOrdersCsv(listToExport, "cravory-filtered-orders");
+  }
+
   async function loadArchivePage(page = 1) {
     state.archive.page = Math.max(1, page);
     state.archive.fromDate = el.archiveFromDate.value;
@@ -1720,24 +1818,7 @@
     }
 
     // Local fallback filtering + pagination
-    const qLower = state.archive.search.toLowerCase();
-    const startMs = startIso ? new Date(startIso).getTime() : null;
-    const endMs = endIso ? new Date(endIso).getTime() : null;
-
-    const matching = state.orders.filter((o) => {
-      const t = o.timestampIso ? new Date(o.timestampIso).getTime() : 0;
-      if (startMs && t < startMs) return false;
-      if (endMs && t > endMs) return false;
-      if (state.archive.payment !== "all" && o.paymentMode !== state.archive.payment) return false;
-      if (state.archive.taken === "waiting" && o.takenByCustomer) return false;
-      if (state.archive.taken === "taken" && !o.takenByCustomer) return false;
-      if (qLower) {
-        const hay = `${o.orderNumber} ${o.customerName || ""} ${o.customerPhone || ""} ${o.notes || ""}`.toLowerCase();
-        if (!hay.includes(qLower)) return false;
-      }
-      return true;
-    });
-
+    const matching = getLocalFilteredArchiveMatches();
     state.archive.totalCount = matching.length;
     const startIdx = (state.archive.page - 1) * state.archive.pageSize;
     state.archive.orders = matching.slice(startIdx, startIdx + state.archive.pageSize);
@@ -1768,6 +1849,7 @@
     el.archivePageIndicator.textContent = `Page ${page} of ${totalPages}`;
     el.archivePrevBtn.disabled = page <= 1;
     el.archiveNextBtn.disabled = page >= totalPages;
+    el.archiveDeleteFilteredBtn.disabled = totalCount === 0;
   }
 
   // --- Email & CSV Export Helpers ---
@@ -2284,8 +2366,10 @@
         buildOrdersEmailReport(state.archive.orders, `ARCHIVE ORDERS (PAGE ${state.archive.page})`)
       );
     });
-    el.archiveCsvBtn.addEventListener("click", () => {
-      downloadOrdersCsv(state.archive.orders, `cravory-archive-page-${state.archive.page}`);
+    el.archiveCsvBtn.addEventListener("click", exportAllArchiveMatchesCsv);
+    el.archiveDeleteFilteredBtn.addEventListener("click", () => {
+      if (state.archive.totalCount === 0) return;
+      requestDeleteWithPassword({ type: "archiveFiltered" });
     });
 
     document.querySelectorAll("[data-history-filter]").forEach((btn) => {

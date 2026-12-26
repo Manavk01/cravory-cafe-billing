@@ -156,9 +156,11 @@ module.exports = async function handler(req, res) {
       const mode = q.mode || "today";
 
       if (mode === "archive") {
+        const isExport = q.export === "1";
         const page = Math.max(1, parseInt(q.page, 10) || 1);
-        const pageSize = Math.min(100, Math.max(10, parseInt(q.pageSize, 10) || 25));
-        const offset = (page - 1) * pageSize;
+        const maxSize = isExport ? 5000 : 100;
+        const pageSize = Math.min(maxSize, Math.max(10, parseInt(q.pageSize, 10) || 25));
+        const offset = isExport ? 0 : (page - 1) * pageSize;
         const filterStr = buildFilterParams(q);
         const basePath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=${pageSize}&offset=${offset}`;
 
@@ -282,17 +284,15 @@ module.exports = async function handler(req, res) {
     }
 
     if (action === "clearOrders") {
-      const { password, startIso, endIso } = body;
+      const { password, startIso, endIso, payment, taken, search } = body;
       const configRow = await getConfigRow();
       const expected = (configRow.settings && configRow.settings.deletePassword) || DEFAULT_ADMIN_PASSWORD;
       if (password !== expected) {
         return res.status(403).json({ ok: false, wrongPassword: true, error: "Incorrect password." });
       }
-      if (startIso && endIso) {
-        await sbFetch(
-          `orders?timestamp_iso=gte.${encodeURIComponent(startIso)}&timestamp_iso=lte.${encodeURIComponent(endIso)}`,
-          { method: "DELETE" }
-        );
+      const filterStr = buildFilterParams({ startIso, endIso, payment, taken, search });
+      if (filterStr) {
+        await sbFetch(`orders?${filterStr}`, { method: "DELETE" });
       } else {
         await sbFetch("orders?id=neq.__none__", { method: "DELETE" });
       }
