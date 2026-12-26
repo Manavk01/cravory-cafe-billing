@@ -647,6 +647,11 @@
       btn.innerHTML = `<span>${cat.icon}</span><span>${cat.name}</span>`;
       btn.addEventListener("click", () => {
         state.activeCategory = cat.id;
+        if (state.searchQuery) {
+          state.searchQuery = "";
+          el.searchInput.value = "";
+          el.clearSearchBtn.classList.add("hidden");
+        }
         renderCategories();
         renderMenu();
       });
