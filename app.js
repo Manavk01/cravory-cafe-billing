@@ -163,6 +163,7 @@
     shopNameSetting: document.getElementById("shopNameSetting"),
     ownerEmailSetting: document.getElementById("ownerEmailSetting"),
     web3formsKeySetting: document.getElementById("web3formsKeySetting"),
+    testEmailBtn: document.getElementById("testEmailBtn"),
     currentPasswordSetting: document.getElementById("currentPasswordSetting"),
     newPasswordSetting: document.getElementById("newPasswordSetting"),
     workerPasswordSetting: document.getElementById("workerPasswordSetting"),
@@ -2035,19 +2036,21 @@
       showToast("Sending email report...");
 
       try {
+        const payload = {
+          access_key: web3Key,
+          subject,
+          from_name: state.settings.shopName || "Cravory Cafe POS",
+          message: reportText
+        };
+        if (ownerEmail) payload.email = ownerEmail;
+
         const res = await fetch("https://api.web3forms.com/submit", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json"
           },
-          body: JSON.stringify({
-            access_key: web3Key,
-            subject,
-            from_name: state.settings.shopName || "Cravory Cafe POS",
-            email: ownerEmail || "orders@cravorycafe.local",
-            message: reportText
-          })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -2543,6 +2546,41 @@
     // Settings
     el.settingsBtn.addEventListener("click", openSettingsModal);
     el.saveSettingsBtn.addEventListener("click", saveSettingsAndPrices);
+    el.testEmailBtn.addEventListener("click", async () => {
+      const key = el.web3formsKeySetting.value.trim();
+      const email = el.ownerEmailSetting.value.trim();
+      if (!key) {
+        showToast("Please paste your Web3Forms Access Key first!");
+        return;
+      }
+      el.testEmailBtn.disabled = true;
+      el.testEmailBtn.textContent = "Sending...";
+      try {
+        const payload = {
+          access_key: key,
+          subject: `${el.shopNameSetting.value.trim() || "Cravory Cafe"} - Test Email Working!`,
+          from_name: el.shopNameSetting.value.trim() || "Cravory Cafe POS",
+          message: `Hello! Your Cravory Cafe 1-click email setup is working properly.\nTested at: ${formatTimestamp(new Date())}`
+        };
+        if (email) payload.email = email;
+        const res = await fetch("https://api.web3forms.com/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          showToast("✅ Test email sent! Check your inbox.");
+        } else {
+          throw new Error(data.message || "Web3Forms rejected key");
+        }
+      } catch (err) {
+        showToast(`Test failed: ${err.message}`);
+      } finally {
+        el.testEmailBtn.disabled = false;
+        el.testEmailBtn.textContent = "📧 Test Email";
+      }
+    });
     el.resetMenuBtn.addEventListener("click", () => {
       localStorage.removeItem(STORAGE_KEYS.MENU_OVERRIDES);
       state.menu = buildMenuWithOverrides();

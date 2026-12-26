@@ -484,7 +484,10 @@
 
           <div class="form-group" style="margin-top:10px;">
             <label for="web3formsKeySetting">Web3Forms Access Key (Optional — Free 1-Click Direct Email)</label>
-            <input id="web3formsKeySetting" type="text" placeholder="Paste key from web3forms.com (leave empty to open email app)" />
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="web3formsKeySetting" type="text" placeholder="Paste key from web3forms.com (leave empty to open email app)" style="flex:1;" />
+              <button id="testEmailBtn" class="btn btn-soft" type="button" style="white-space:nowrap;">📧 Test Email</button>
+            </div>
             <small style="color:var(--text-muted);font-size:0.74rem;">
               Free 250 emails/month at <strong>web3forms.com</strong> (enter your email there to get a key — no login needed). Without a key, clicking <strong>Email Orders</strong> opens your email app pre-filled!
             </small>
