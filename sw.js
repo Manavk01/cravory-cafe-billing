@@ -1,10 +1,13 @@
-const CACHE_NAME = "cravory-pos-v1";
+const CACHE_NAME = "cravory-pos-v2";
 const APP_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
-  "./menu-data.js"
+  "./menu-data.js",
+  "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
