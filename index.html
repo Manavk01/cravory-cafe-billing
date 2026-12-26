@@ -162,10 +162,6 @@
         </label>
 
         <div class="totals-box">
-          <div class="total-line">
-            <span>Items (<span id="totalQtyDisplay">0</span>)</span>
-            <span id="subtotalDisplay">₹0</span>
-          </div>
           <div class="total-line discount-line hidden" id="discountLine">
             <span>Discount</span>
             <span id="discountAmountDisplay">-₹0</span>
@@ -283,13 +279,7 @@
         <div class="sales-summary-grid" id="salesSummaryGrid"></div>
 
         <div class="history-toolbar">
-          <div class="history-filter-tabs" role="group" aria-label="Filter Orders">
-            <button type="button" class="filter-tab active" data-history-filter="all">All</button>
-            <button type="button" class="filter-tab" data-history-filter="waiting">⏳ Waiting</button>
-            <button type="button" class="filter-tab" data-history-filter="taken">✅ Taken</button>
-            <button type="button" class="filter-tab" data-history-filter="unpaid">💸 Unpaid</button>
-            <button type="button" class="filter-tab" data-history-filter="canceled">❌ Canceled</button>
-          </div>
+          <span id="historyFilterLabel" class="modal-sub">Showing: All Today's Orders (click a box above to filter)</span>
           <div class="history-export-actions">
             <button id="emailAllOrdersBtn" class="btn btn-primary-sm-blue admin-only" type="button">📧 Email Today</button>
             <button id="printAllOrdersBtn" class="btn btn-outline-sm" type="button">🖨️ Print Today</button>

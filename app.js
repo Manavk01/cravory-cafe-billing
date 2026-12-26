@@ -76,8 +76,6 @@
     discountInput: document.getElementById("discountInput"),
     orderNotesInput: document.getElementById("orderNotesInput"),
     markTakenOnSaveCheckbox: document.getElementById("markTakenOnSaveCheckbox"),
-    totalQtyDisplay: document.getElementById("totalQtyDisplay"),
-    subtotalDisplay: document.getElementById("subtotalDisplay"),
     discountLine: document.getElementById("discountLine"),
     discountAmountDisplay: document.getElementById("discountAmountDisplay"),
     grandTotalDisplay: document.getElementById("grandTotalDisplay"),
@@ -117,6 +115,7 @@
     previewSaveOrderBtn: document.getElementById("previewSaveOrderBtn"),
     historyModal: document.getElementById("historyModal"),
     salesSummaryGrid: document.getElementById("salesSummaryGrid"),
+    historyFilterLabel: document.getElementById("historyFilterLabel"),
     historyList: document.getElementById("historyList"),
     emailAllOrdersBtn: document.getElementById("emailAllOrdersBtn"),
     printAllOrdersBtn: document.getElementById("printAllOrdersBtn"),
@@ -951,9 +950,6 @@
       });
     }
 
-    el.totalQtyDisplay.textContent = totalQty;
-    el.subtotalDisplay.textContent = formatCurrency(subtotal);
-
     if (discount > 0) {
       el.discountLine.classList.remove("hidden");
       el.discountAmountDisplay.textContent = `-${formatCurrency(discount)}`;
@@ -1768,39 +1764,52 @@
     const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
     el.salesSummaryGrid.innerHTML = `
-      <div class="stat-card">
+      <button type="button" class="stat-card${state.historyFilter === "all" ? " active" : ""}" data-history-filter="all">
         <div class="stat-label">Today's Orders</div>
-        <div class="stat-value">${activeTodayOrders.length}${canceledTodayCount ? ` <small style="font-size:0.72rem;color:#64748b;">(${canceledTodayCount} canceled)</small>` : ""}</div>
-      </div>
-      <div class="stat-card">
+        <div class="stat-value">${activeTodayOrders.length}</div>
+      </button>
+      <button type="button" class="stat-card" data-history-filter="all">
         <div class="stat-label">Today's Sales</div>
         <div class="stat-value">${formatCurrency(todayTotal)}</div>
-      </div>
-      <div class="stat-card stat-waiting">
+      </button>
+      <button type="button" class="stat-card stat-waiting${state.historyFilter === "waiting" ? " active" : ""}" data-history-filter="waiting">
         <div class="stat-label">⏳ Waiting</div>
         <div class="stat-value">${waitingCount}</div>
-      </div>
-      <div class="stat-card stat-taken">
+      </button>
+      <button type="button" class="stat-card stat-taken${state.historyFilter === "taken" ? " active" : ""}" data-history-filter="taken">
         <div class="stat-label">✅ Taken</div>
         <div class="stat-value">${takenCount}</div>
-      </div>
-      <div class="stat-card stat-unpaid">
+      </button>
+      <button type="button" class="stat-card stat-unpaid${state.historyFilter === "unpaid" ? " active" : ""}" data-history-filter="unpaid">
         <div class="stat-label">💸 Unpaid (${unpaidOrders.length})</div>
         <div class="stat-value">${formatCurrency(unpaidTotal)}</div>
-      </div>
-      <div class="stat-card">
+      </button>
+      <button type="button" class="stat-card stat-canceled${state.historyFilter === "canceled" ? " active" : ""}" data-history-filter="canceled">
+        <div class="stat-label">❌ Canceled</div>
+        <div class="stat-value">${canceledTodayCount}</div>
+      </button>
+      <button type="button" class="stat-card${state.historyFilter === "cash" ? " active" : ""}" data-history-filter="cash">
         <div class="stat-label">💵 Cash Today</div>
         <div class="stat-value">${formatCurrency(cashTotal)}</div>
-      </div>
-      <div class="stat-card">
+      </button>
+      <button type="button" class="stat-card${state.historyFilter === "upi" ? " active" : ""}" data-history-filter="upi">
         <div class="stat-label">📱 UPI Today</div>
         <div class="stat-value">${formatCurrency(upiTotal)}</div>
-      </div>
+      </button>
     `;
 
-    document.querySelectorAll("[data-history-filter]").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.historyFilter === state.historyFilter);
-    });
+    const filterTitles = {
+      all: "All Today's Orders",
+      waiting: "⏳ Waiting Orders",
+      taken: "✅ Taken Orders",
+      unpaid: "💸 Unpaid Orders",
+      canceled: "❌ Canceled Orders",
+      cash: "💵 Cash Orders",
+      upi: "📱 UPI Orders"
+    };
+    if (el.historyFilterLabel) {
+      el.historyFilterLabel.textContent = `Showing: ${filterTitles[state.historyFilter] || "All Today's Orders"} • Tap a box above to filter`;
+    }
 
     const filteredOrders = todayOrdersAll.filter((o) => {
       if (state.historyFilter === "canceled") return o.paymentMode === "Canceled";
@@ -1808,6 +1817,8 @@
       if (state.historyFilter === "waiting") return !o.takenByCustomer;
       if (state.historyFilter === "taken") return Boolean(o.takenByCustomer);
       if (state.historyFilter === "unpaid") return o.paymentMode === "Pending";
+      if (state.historyFilter === "cash") return o.paymentMode === "Cash";
+      if (state.historyFilter === "upi") return o.paymentMode === "UPI";
       return true;
     });
 
@@ -2594,11 +2605,11 @@
       el.storageAlertBanner.classList.add("hidden");
     });
 
-    document.querySelectorAll("[data-history-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.historyFilter = btn.dataset.historyFilter;
-        renderHistoryModalContent();
-      });
+    el.salesSummaryGrid.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-history-filter]");
+      if (!card) return;
+      state.historyFilter = card.dataset.historyFilter;
+      renderHistoryModalContent();
     });
 
     el.confirmDeleteBtn.addEventListener("click", executeConfirmedDelete);
