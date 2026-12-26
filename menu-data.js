@@ -215,34 +215,10 @@ window.DEFAULT_MENU_ITEMS = [
   },
 
   // FRIES
-  {
-    id: "fr-1",
-    category: "fries",
-    name: "Classic Salted Fries",
-    price: 100,
-    addons: [{ name: "Extra Dip", price: 10 }]
-  },
-  {
-    id: "fr-2",
-    category: "fries",
-    name: "Peri-Peri Fries",
-    price: 130,
-    addons: [{ name: "Extra Dip", price: 10 }]
-  },
-  {
-    id: "fr-3",
-    category: "fries",
-    name: "Cheesy Fries",
-    price: 150,
-    addons: [{ name: "Extra Dip", price: 10 }]
-  },
-  {
-    id: "fr-4",
-    category: "fries",
-    name: "Cheesy Baked Fries",
-    price: 200,
-    addons: [{ name: "Extra Dip", price: 10 }]
-  },
+  { id: "fr-1", category: "fries", name: "Classic Salted Fries", price: 100 },
+  { id: "fr-2", category: "fries", name: "Peri-Peri Fries", price: 130 },
+  { id: "fr-3", category: "fries", name: "Cheesy Fries", price: 150 },
+  { id: "fr-4", category: "fries", name: "Cheesy Baked Fries", price: 200 },
   {
     id: "fr-5",
     category: "fries",
