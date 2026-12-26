@@ -64,6 +64,15 @@
     </div>
   </header>
 
+  <!-- Storage Warning Banner (Shown to Admin when DB >= 75% full) -->
+  <div id="storageAlertBanner" class="storage-alert-banner hidden" role="alert">
+    <span id="storageAlertText">⚠️ Database storage is getting full. Export old orders to CSV and delete old dates.</span>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button id="storageAlertOpenArchiveBtn" class="btn btn-primary-sm-blue" type="button">Open All Orders</button>
+      <button id="storageAlertDismissBtn" class="btn-icon" type="button" aria-label="Dismiss">✕</button>
+    </div>
+  </div>
+
   <!-- Main Workspace -->
   <main class="pos-layout">
     <!-- Left Column: Categories & Menu Grid -->
@@ -308,6 +317,16 @@
         <button class="btn-icon close-modal" data-close="archiveModal" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
+        <div id="archiveStorageBar" class="storage-meter-box">
+          <div class="storage-meter-top">
+            <span id="archiveStorageLabel">Database Storage: checking...</span>
+            <span id="archiveStoragePercent">0%</span>
+          </div>
+          <div class="storage-track">
+            <div id="archiveStorageFill" class="storage-fill" style="width:0%;"></div>
+          </div>
+        </div>
+
         <div class="archive-presets">
           <button type="button" class="preset-pill" data-preset="today">Today</button>
           <button type="button" class="preset-pill" data-preset="yesterday">Yesterday</button>

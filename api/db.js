@@ -181,18 +181,22 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      // Default mode ("today"): fetch only today's orders (or latest 300 if no range given) + config
+      // Default mode ("today"): fetch only today's orders + config + total DB count for storage monitor
       const filterStr = buildFilterParams(q);
       const todayPath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=500`;
 
-      const [ordersResp, configRow] = await Promise.all([
+      const [ordersResp, configRow, countResp] = await Promise.all([
         sbFetch(todayPath),
-        getConfigRow()
+        getConfigRow(),
+        sbFetch("orders?select=id&limit=1", { headers: { Prefer: "count=exact" } })
       ]);
+
+      const totalDbOrders = parseTotalFromContentRange(countResp.headers, 0);
 
       return res.status(200).json({
         ok: true,
         configured: true,
+        totalDbOrders,
         orders: Array.isArray(ordersResp.data) ? ordersResp.data.map(rowToOrder) : [],
         settings: configRow.settings || {},
         menuOverrides: configRow.menu_overrides || {},

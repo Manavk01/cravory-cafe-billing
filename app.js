@@ -34,6 +34,8 @@
     editingOrderId: null,
     editingOrderNumber: null,
     dbConnected: false,
+    totalDbOrders: 0,
+    storageAlertDismissed: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
     pendingCancelTarget: null, // { id, orderNumber }
     activeDetailOrder: null,
@@ -134,6 +136,14 @@
     archivePageIndicator: document.getElementById("archivePageIndicator"),
     archiveNextBtn: document.getElementById("archiveNextBtn"),
     archiveDeleteFilteredBtn: document.getElementById("archiveDeleteFilteredBtn"),
+    storageAlertBanner: document.getElementById("storageAlertBanner"),
+    storageAlertText: document.getElementById("storageAlertText"),
+    storageAlertOpenArchiveBtn: document.getElementById("storageAlertOpenArchiveBtn"),
+    storageAlertDismissBtn: document.getElementById("storageAlertDismissBtn"),
+    archiveStorageBar: document.getElementById("archiveStorageBar"),
+    archiveStorageLabel: document.getElementById("archiveStorageLabel"),
+    archiveStoragePercent: document.getElementById("archiveStoragePercent"),
+    archiveStorageFill: document.getElementById("archiveStorageFill"),
     passwordModal: document.getElementById("passwordModal"),
     passwordModalSub: document.getElementById("passwordModalSub"),
     deletePasswordInput: document.getElementById("deletePasswordInput"),
@@ -195,6 +205,7 @@
     el.logoutRoleBtn.classList.toggle("is-admin", isAdmin);
     el.roleBadgeIcon.textContent = isAdmin ? "👑" : "👷";
     el.roleBadgeText.textContent = isAdmin ? "Admin • Logout" : "Worker • Logout";
+    updateStorageMeterUI();
   }
 
   function openLoginModal(defaultRole = "worker") {
@@ -267,6 +278,47 @@
     openLoginModal("worker");
   }
 
+  // --- Storage Usage Monitor & Alert ---
+  // Supabase Free tier = 500 MB (~27 MB system + ~473 MB usable ≈ ~240,000 orders at ~2 KB/order)
+  function getStorageStats() {
+    const count = state.dbConnected ? state.totalDbOrders : state.orders.length;
+    const approxMb = 27 + (count * 2) / 1024;
+    const pct = Math.min(100, Math.max(1, Math.round((approxMb / 500) * 100)));
+    return { count, approxMb: approxMb.toFixed(1), pct };
+  }
+
+  function updateStorageMeterUI() {
+    const { count, approxMb, pct } = getStorageStats();
+    const isWarn = pct >= 75 && pct < 90;
+    const isCritical = pct >= 90;
+
+    if (el.archiveStorageBar) {
+      el.archiveStorageBar.classList.toggle("warn", isWarn);
+      el.archiveStorageBar.classList.toggle("critical", isCritical);
+      el.archiveStorageLabel.textContent = state.dbConnected
+        ? `Supabase Storage: ~${approxMb} MB / 500 MB (${count.toLocaleString("en-IN")} total orders)`
+        : `Local Browser Storage: ${count.toLocaleString("en-IN")} orders`;
+      el.archiveStoragePercent.textContent = state.dbConnected ? `${pct}% used` : "Local";
+      el.archiveStorageFill.style.width = `${state.dbConnected ? pct : Math.min(100, count)}%`;
+    }
+
+    const shouldAlertAdmin =
+      state.loggedRole === "admin" &&
+      state.dbConnected &&
+      !state.storageAlertDismissed &&
+      pct >= 75;
+
+    if (el.storageAlertBanner) {
+      el.storageAlertBanner.classList.toggle("hidden", !shouldAlertAdmin);
+      el.storageAlertBanner.classList.toggle("critical", isCritical);
+      if (shouldAlertAdmin) {
+        el.storageAlertText.textContent = isCritical
+          ? `🚨 Database Storage Almost Full (${pct}% — ~${approxMb} / 500 MB)! Export old dates to CSV and delete them in All Orders now.`
+          : `⚠️ Database Storage is ${pct}% full (~${approxMb} / 500 MB, ${count.toLocaleString("en-IN")} orders). Export old orders to CSV and delete old dates soon.`;
+      }
+    }
+  }
+
   // --- Cloud Database Sync (Supabase via /api/db) ---
   function updateDbBadge() {
     if (!el.dbStatusBadge) return;
@@ -318,7 +370,11 @@
       }
 
       state.dbConnected = true;
+      if (Number.isFinite(data.totalDbOrders)) {
+        state.totalDbOrders = data.totalDbOrders;
+      }
       updateDbBadge();
+      updateStorageMeterUI();
 
       if (Array.isArray(data.orders)) {
         state.orders = data.orders.map((o) => ({
@@ -1030,6 +1086,10 @@
 
     state.orders.unshift(bill);
     saveOrdersToStorage();
+    if (state.dbConnected) {
+      state.totalDbOrders += 1;
+      updateStorageMeterUI();
+    }
 
     state.orderSeq.seq += 1;
     saveOrderSeq();
@@ -1306,7 +1366,9 @@
       state.orders = state.orders.filter(keep);
       state.archive.orders = state.archive.orders.filter(keep);
       if (state.archive.totalCount > 0) state.archive.totalCount -= 1;
+      if (state.dbConnected && state.totalDbOrders > 0) state.totalDbOrders -= 1;
       saveOrdersToStorage();
+      updateStorageMeterUI();
       showToast(`Order #${action.orderNumber} deleted`);
     }
 
@@ -1850,6 +1912,7 @@
     el.archivePrevBtn.disabled = page <= 1;
     el.archiveNextBtn.disabled = page >= totalPages;
     el.archiveDeleteFilteredBtn.disabled = totalCount === 0;
+    updateStorageMeterUI();
   }
 
   // --- Email & CSV Export Helpers ---
@@ -2370,6 +2433,12 @@
     el.archiveDeleteFilteredBtn.addEventListener("click", () => {
       if (state.archive.totalCount === 0) return;
       requestDeleteWithPassword({ type: "archiveFiltered" });
+    });
+
+    el.storageAlertOpenArchiveBtn.addEventListener("click", openArchiveModal);
+    el.storageAlertDismissBtn.addEventListener("click", () => {
+      state.storageAlertDismissed = true;
+      el.storageAlertBanner.classList.add("hidden");
     });
 
     document.querySelectorAll("[data-history-filter]").forEach((btn) => {
