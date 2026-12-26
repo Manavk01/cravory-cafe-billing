@@ -415,6 +415,26 @@
     </div>
   </div>
 
+  <!-- Email Confirmation Modal -->
+  <div id="confirmEmailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmEmailTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="confirmEmailTitle">Send Email Report?</h3>
+          <p class="modal-sub">Confirm before sending order report</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="confirmEmailModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmEmailText" style="font-size:0.92rem;color:var(--text);line-height:1.5;"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal" data-close="confirmEmailModal" type="button">Cancel</button>
+        <button id="confirmEmailBtn" class="btn btn-primary" type="button">📧 Yes, Send Email</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Cancel Order Confirmation Modal -->
   <div id="confirmCancelModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmCancelTitle">
     <div class="modal-card modal-sm">

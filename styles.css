@@ -1152,6 +1152,7 @@ input {
 }
 
 #previewModal,
+#confirmEmailModal,
 #confirmCancelModal,
 #passwordModal {
   z-index: 95;

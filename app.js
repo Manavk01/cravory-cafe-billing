@@ -39,6 +39,7 @@
     storageAlertDismissed: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
     pendingCancelTarget: null, // { id, orderNumber }
+    pendingEmailPayload: null, // { ordersList, titleLabel }
     activeDetailOrder: null,
     modalSelection: null,
     archive: {
@@ -153,6 +154,9 @@
     confirmCancelModal: document.getElementById("confirmCancelModal"),
     confirmCancelText: document.getElementById("confirmCancelText"),
     confirmCancelBtn: document.getElementById("confirmCancelBtn"),
+    confirmEmailModal: document.getElementById("confirmEmailModal"),
+    confirmEmailText: document.getElementById("confirmEmailText"),
+    confirmEmailBtn: document.getElementById("confirmEmailBtn"),
     orderDetailModal: document.getElementById("orderDetailModal"),
     orderDetailTitle: document.getElementById("orderDetailTitle"),
     orderDetailSub: document.getElementById("orderDetailSub"),
@@ -2015,6 +2019,32 @@
     return lines.join("\n");
   }
 
+  function requestEmailConfirmation(ordersList, titleLabel = "TODAY'S ORDERS REPORT") {
+    if (state.loggedRole !== "admin") {
+      showToast("Only Admin can email orders.");
+      return;
+    }
+    if (!ordersList || ordersList.length === 0) {
+      showToast("No saved orders to email yet!");
+      return;
+    }
+
+    const ownerEmail = (state.settings.ownerEmail || "").trim();
+    const web3Key = (state.settings.web3formsKey || "").trim();
+    if (!web3Key && !ownerEmail) {
+      showToast("Add your Email (and optional Web3Forms Key) in Menu / Setup!");
+      openSettingsModal();
+      return;
+    }
+
+    state.pendingEmailPayload = { ordersList, titleLabel };
+    const targetText = ownerEmail ? ` to <strong>${escapeHtml(ownerEmail)}</strong>` : "";
+    el.confirmEmailText.innerHTML = `Are you sure you want to send <strong>${escapeHtml(
+      titleLabel
+    )}</strong> (${ordersList.length} order${ordersList.length === 1 ? "" : "s"})${targetText}?`;
+    el.confirmEmailModal.classList.remove("hidden");
+  }
+
   async function triggerEmailOrders(ordersList, titleLabel = "TODAY'S ORDERS REPORT") {
     if (state.loggedRole !== "admin") {
       showToast("Only Admin can email orders.");
@@ -2447,10 +2477,10 @@
     });
 
     el.emailOrdersTopBtn.addEventListener("click", () => {
-      triggerEmailOrders(state.orders.filter(isOrderToday), "TODAY'S ORDERS REPORT");
+      requestEmailConfirmation(state.orders.filter(isOrderToday), "TODAY'S ORDERS REPORT");
     });
     el.emailAllOrdersBtn.addEventListener("click", () => {
-      triggerEmailOrders(state.orders.filter(isOrderToday), "TODAY'S ORDERS REPORT");
+      requestEmailConfirmation(state.orders.filter(isOrderToday), "TODAY'S ORDERS REPORT");
     });
     el.printAllOrdersBtn.addEventListener("click", () => {
       const todayList = state.orders.filter(isOrderToday);
@@ -2491,7 +2521,7 @@
       loadArchivePage(state.archive.page + 1);
     });
     el.archiveEmailBtn.addEventListener("click", () => {
-      triggerEmailOrders(state.archive.orders, `ARCHIVE ORDERS (PAGE ${state.archive.page})`);
+      requestEmailConfirmation(state.archive.orders, `ARCHIVE ORDERS (PAGE ${state.archive.page})`);
     });
     el.archivePrintBtn.addEventListener("click", () => {
       if (state.archive.orders.length === 0) {
@@ -2532,6 +2562,14 @@
       el.confirmCancelModal.classList.add("hidden");
       const order = findOrderEverywhere(id, orderNumber);
       applyOrderCancelOrRestore(order, false);
+    });
+
+    el.confirmEmailBtn.addEventListener("click", () => {
+      if (!state.pendingEmailPayload) return;
+      const { ordersList, titleLabel } = state.pendingEmailPayload;
+      state.pendingEmailPayload = null;
+      el.confirmEmailModal.classList.add("hidden");
+      triggerEmailOrders(ordersList, titleLabel);
     });
 
     el.detailPrintBtn.addEventListener("click", () => {
