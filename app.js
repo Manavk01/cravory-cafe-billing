@@ -6,7 +6,8 @@
     LEGACY_SETTINGS: "cravory_settings_v1",
     MENU_OVERRIDES: "cravory_menu_overrides_v1",
     ORDERS: "cravory_orders_v1",
-    SEQ: "cravory_order_seq_v1"
+    SEQ: "cravory_order_seq_v1",
+    DRAFT_CART: "cravory_draft_cart_v1"
   };
 
   const SESSION_KEYS = {
@@ -182,6 +183,7 @@
   // --- Initialization ---
   function init() {
     startClock();
+    restoreDraftCart();
     applyLoggedRoleUI();
     renderCategories();
     renderMenu();
@@ -193,6 +195,50 @@
     if (!state.loggedRole) {
       openLoginModal("worker");
     }
+  }
+
+  function saveDraftCart() {
+    try {
+      const draft = {
+        cart: state.cart,
+        orderType: state.orderType,
+        paymentMode: state.paymentMode,
+        discount: state.discount,
+        customerName: el.customerNameInput.value,
+        customerPhone: el.customerPhoneInput.value,
+        orderNotes: el.orderNotesInput.value,
+        markTaken: Boolean(el.markTakenOnSaveCheckbox.checked),
+        editingOrderId: state.editingOrderId,
+        editingOrderNumber: state.editingOrderNumber
+      };
+      localStorage.setItem(STORAGE_KEYS.DRAFT_CART, JSON.stringify(draft));
+    } catch (_) {}
+  }
+
+  function restoreDraftCart() {
+    try {
+      const draft = JSON.parse(localStorage.getItem(STORAGE_KEYS.DRAFT_CART));
+      if (!draft || typeof draft !== "object") return;
+      if (Array.isArray(draft.cart)) state.cart = draft.cart;
+      if (draft.orderType) state.orderType = draft.orderType;
+      if (draft.paymentMode) state.paymentMode = draft.paymentMode;
+      if (Number.isFinite(Number(draft.discount))) state.discount = Math.max(0, Number(draft.discount));
+      state.editingOrderId = draft.editingOrderId || null;
+      state.editingOrderNumber = draft.editingOrderNumber || null;
+
+      el.discountInput.value = String(state.discount || 0);
+      el.customerNameInput.value = draft.customerName || "";
+      el.customerPhoneInput.value = draft.customerPhone || "";
+      el.orderNotesInput.value = draft.orderNotes || "";
+      el.markTakenOnSaveCheckbox.checked = Boolean(draft.markTaken);
+
+      document.querySelectorAll("[data-order-type]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.orderType === state.orderType)
+      );
+      document.querySelectorAll("[data-payment]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.payment === state.paymentMode)
+      );
+    } catch (_) {}
   }
 
   // --- Two-Role Login (Worker vs Admin) ---
@@ -901,6 +947,7 @@
     el.mobileQty.textContent = totalQty;
     el.mobileTotal.textContent = formatCurrency(grandTotal);
     el.mobileCartBar.classList.toggle("hidden", !hasItems);
+    saveDraftCart();
   }
 
   // --- Variant / Add-on Modal ---
@@ -1150,6 +1197,7 @@
     el.customerPhoneInput.value = "";
     el.orderNotesInput.value = "";
     el.markTakenOnSaveCheckbox.checked = false;
+    localStorage.removeItem(STORAGE_KEYS.DRAFT_CART);
     renderCart();
     renderMenu();
   }
@@ -2258,6 +2306,7 @@
         document.querySelectorAll("[data-order-type]").forEach((b) =>
           b.classList.toggle("active", b === btn)
         );
+        saveDraftCart();
       });
     });
 
@@ -2267,8 +2316,14 @@
         document.querySelectorAll("[data-payment]").forEach((b) =>
           b.classList.toggle("active", b === btn)
         );
+        saveDraftCart();
       });
     });
+
+    [el.customerNameInput, el.customerPhoneInput, el.orderNotesInput].forEach((inp) => {
+      inp.addEventListener("input", saveDraftCart);
+    });
+    el.markTakenOnSaveCheckbox.addEventListener("change", saveDraftCart);
 
     el.discountInput.addEventListener("input", (e) => {
       state.discount = Math.max(0, Number(e.target.value) || 0);
