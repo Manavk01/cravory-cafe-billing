@@ -548,6 +548,105 @@
       .reduce((sum, c) => sum + c.qty, 0);
   }
 
+  function buildMenuCardElement(item) {
+    const qtyInCart = getItemCartQty(item.id);
+    const card = document.createElement("article");
+    card.className = `menu-card${qtyInCart > 0 ? " in-cart" : ""}`;
+
+    const noteHtml = item.priceNote
+      ? `<div class="card-note">⚠ ${escapeHtml(item.priceNote)}</div>`
+      : "";
+
+    const badgeHtml =
+      qtyInCart > 0 ? `<span class="cart-qty-badge">${qtyInCart}</span>` : "";
+
+    let actionsHtml = "";
+    if (item.sizes) {
+      actionsHtml = `
+        <button type="button" class="add-pill primary-fill" data-action="add-size" data-size="Regular">
+          <span class="size-lbl">Reg</span>
+          <span>${formatCurrency(item.sizes.Regular)}</span>
+        </button>
+        <button type="button" class="add-pill primary-fill" data-action="add-size" data-size="Large">
+          <span class="size-lbl">Lrg</span>
+          <span>${formatCurrency(item.sizes.Large)}</span>
+        </button>
+      `;
+    } else if (item.variants) {
+      actionsHtml = `
+        <button type="button" class="add-pill primary-fill" data-action="open-modal">
+          <span>Choose Flavor</span>
+          <span>${formatCurrency(item.price)} +</span>
+        </button>
+      `;
+    } else if (item.addons && item.addons.length > 0) {
+      const addon = item.addons[0];
+      actionsHtml = `
+        <button type="button" class="add-pill primary-fill" data-action="add-plain">
+          <span>Add</span>
+          <span>${formatCurrency(item.price)}</span>
+        </button>
+        <button type="button" class="add-pill" data-action="add-with-addon" title="${escapeHtml(addon.name)}">
+          <span class="size-lbl">+${escapeHtml(addon.name.replace("Add ", ""))}</span>
+          <span>${formatCurrency(item.price + addon.price)}</span>
+        </button>
+      `;
+    } else {
+      actionsHtml = `
+        <button type="button" class="add-pill primary-fill" data-action="add-plain">
+          <span>+ Add to Bill</span>
+          <span>${formatCurrency(item.price)}</span>
+        </button>
+      `;
+    }
+
+    card.innerHTML = `
+      <div class="card-top">
+        <div>
+          <span class="card-cat-tag">${escapeHtml(getCategoryName(item.category))}</span>
+          <h3 class="card-title">${escapeHtml(item.name)}</h3>
+          ${noteHtml}
+        </div>
+        ${badgeHtml}
+      </div>
+      <div class="card-actions">${actionsHtml}</div>
+    `;
+
+    card.querySelectorAll("button[data-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.action;
+        if (action === "add-plain") {
+          addToCart({
+            itemId: item.id,
+            name: item.name,
+            unitPrice: item.price,
+            variantLabel: ""
+          });
+        } else if (action === "add-size") {
+          const size = btn.dataset.size;
+          addToCart({
+            itemId: item.id,
+            name: item.name,
+            unitPrice: item.sizes[size],
+            variantLabel: size
+          });
+        } else if (action === "add-with-addon") {
+          const addon = item.addons[0];
+          addToCart({
+            itemId: item.id,
+            name: item.name,
+            unitPrice: item.price + addon.price,
+            variantLabel: addon.name
+          });
+        } else if (action === "open-modal") {
+          openItemModal(item);
+        }
+      });
+    });
+
+    return card;
+  }
+
   function renderMenu() {
     const items = getFilteredMenu();
     const catTitle = getCategoryName(state.activeCategory);
@@ -568,104 +667,35 @@
 
     el.menuGrid.innerHTML = "";
     const frag = document.createDocumentFragment();
-    items.forEach((item) => {
-      const qtyInCart = getItemCartQty(item.id);
-      const card = document.createElement("article");
-      card.className = `menu-card${qtyInCart > 0 ? " in-cart" : ""}`;
 
-      const noteHtml = item.priceNote
-        ? `<div class="card-note">⚠ ${escapeHtml(item.priceNote)}</div>`
-        : "";
+    if (state.activeCategory === "all") {
+      // Group items by category order with section headings
+      window.CRAVORY_CATEGORIES.forEach((cat) => {
+        if (cat.id === "all") return;
+        const catItems = items.filter((i) => i.category === cat.id);
+        if (catItems.length === 0) return;
 
-      const badgeHtml =
-        qtyInCart > 0 ? `<span class="cart-qty-badge">${qtyInCart}</span>` : "";
-
-      let actionsHtml = "";
-      if (item.sizes) {
-        actionsHtml = `
-          <button type="button" class="add-pill primary-fill" data-action="add-size" data-size="Regular">
-            <span class="size-lbl">Reg</span>
-            <span>${formatCurrency(item.sizes.Regular)}</span>
-          </button>
-          <button type="button" class="add-pill primary-fill" data-action="add-size" data-size="Large">
-            <span class="size-lbl">Lrg</span>
-            <span>${formatCurrency(item.sizes.Large)}</span>
-          </button>
-        `;
-      } else if (item.variants) {
-        actionsHtml = `
-          <button type="button" class="add-pill primary-fill" data-action="open-modal">
-            <span>Choose Flavor</span>
-            <span>${formatCurrency(item.price)} +</span>
-          </button>
-        `;
-      } else if (item.addons && item.addons.length > 0) {
-        const addon = item.addons[0];
-        actionsHtml = `
-          <button type="button" class="add-pill primary-fill" data-action="add-plain">
-            <span>Add</span>
-            <span>${formatCurrency(item.price)}</span>
-          </button>
-          <button type="button" class="add-pill" data-action="add-with-addon" title="${escapeHtml(addon.name)}">
-            <span class="size-lbl">+${escapeHtml(addon.name.replace("Add ", ""))}</span>
-            <span>${formatCurrency(item.price + addon.price)}</span>
-          </button>
-        `;
-      } else {
-        actionsHtml = `
-          <button type="button" class="add-pill primary-fill" data-action="add-plain">
-            <span>+ Add to Bill</span>
-            <span>${formatCurrency(item.price)}</span>
-          </button>
-        `;
-      }
-
-      card.innerHTML = `
-        <div class="card-top">
-          <div>
-            <span class="card-cat-tag">${escapeHtml(getCategoryName(item.category))}</span>
-            <h3 class="card-title">${escapeHtml(item.name)}</h3>
-            ${noteHtml}
+        const heading = document.createElement("div");
+        heading.className = "menu-group-heading";
+        heading.innerHTML = `
+          <div class="menu-group-title">
+            <span>${cat.icon}</span>
+            <span>${escapeHtml(cat.name)}</span>
           </div>
-          ${badgeHtml}
-        </div>
-        <div class="card-actions">${actionsHtml}</div>
-      `;
+          <span class="menu-group-count">${catItems.length} item${catItems.length === 1 ? "" : "s"}</span>
+        `;
+        frag.appendChild(heading);
 
-      card.querySelectorAll("button[data-action]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const action = btn.dataset.action;
-          if (action === "add-plain") {
-            addToCart({
-              itemId: item.id,
-              name: item.name,
-              unitPrice: item.price,
-              variantLabel: ""
-            });
-          } else if (action === "add-size") {
-            const size = btn.dataset.size;
-            addToCart({
-              itemId: item.id,
-              name: item.name,
-              unitPrice: item.sizes[size],
-              variantLabel: size
-            });
-          } else if (action === "add-with-addon") {
-            const addon = item.addons[0];
-            addToCart({
-              itemId: item.id,
-              name: item.name,
-              unitPrice: item.price + addon.price,
-              variantLabel: addon.name
-            });
-          } else if (action === "open-modal") {
-            openItemModal(item);
-          }
+        catItems.forEach((item) => {
+          frag.appendChild(buildMenuCardElement(item));
         });
       });
+    } else {
+      items.forEach((item) => {
+        frag.appendChild(buildMenuCardElement(item));
+      });
+    }
 
-      frag.appendChild(card);
-    });
     el.menuGrid.appendChild(frag);
   }
 

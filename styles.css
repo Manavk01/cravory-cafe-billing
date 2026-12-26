@@ -591,6 +591,42 @@ input {
   gap: 12px;
 }
 
+.menu-group-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-top: 8px;
+  background: var(--primary-light);
+  border-left: 4px solid var(--primary);
+  border-radius: 10px;
+}
+
+.menu-group-heading:first-child {
+  margin-top: 0;
+}
+
+.menu-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.menu-group-count {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: #ffffff;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
 .menu-card {
   background: var(--surface);
   border: 1px solid var(--border);
