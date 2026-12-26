@@ -466,12 +466,11 @@
         state.orderSeq = { dateKey: todayKey, seq: nextExpected };
         saveOrderSeq();
       } else if (data.seqState && data.seqState.dateKey === todayKey && Number.isFinite(data.seqState.seq)) {
-        // Ignore legacy CC-101+ seq when no numeric 1,2,3... orders exist yet today
         const hasLegacyToday = state.orders.some(
           (o) => isOrderToday(o) && /^CC-/i.test(String(o.orderNumber))
         );
         if (!hasLegacyToday && data.seqState.seq > state.orderSeq.seq) {
-          state.orderSeq = data.seqState;
+          state.orderSeq = { dateKey: todayKey, seq: data.seqState.seq };
           saveOrderSeq();
         }
       }
@@ -572,17 +571,17 @@
     const todayKey = getTodayDateKey();
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SEQ));
-      if (saved && saved.dateKey === todayKey && saved.v2 === true && Number.isFinite(saved.seq)) {
+      if (saved && saved.dateKey === todayKey && Number.isFinite(saved.seq)) {
         return saved;
       }
     } catch (_) {}
-    return { dateKey: todayKey, seq: 1, v2: true };
+    return { dateKey: todayKey, seq: 1 };
   }
 
   function ensureTodaySeq() {
     const todayKey = getTodayDateKey();
-    if (!state.orderSeq || state.orderSeq.dateKey !== todayKey || state.orderSeq.v2 !== true) {
-      state.orderSeq = { dateKey: todayKey, seq: 1, v2: true };
+    if (!state.orderSeq || state.orderSeq.dateKey !== todayKey || !Number.isFinite(state.orderSeq.seq)) {
+      state.orderSeq = { dateKey: todayKey, seq: 1 };
       saveOrderSeq();
     }
   }
@@ -1175,17 +1174,41 @@
       updateStorageMeterUI();
     }
 
+    const { startIso: todayStartIso, endIso: todayEndIso } = getTodayRangeIso();
+    const todayKey = getTodayDateKey();
+
     state.orderSeq.seq += 1;
     saveOrderSeq();
 
     resetCurrentOrder();
     el.previewModal.classList.add("hidden");
     el.billPanel.classList.remove("mobile-open");
-    showToast(`✅ Order #${bill.orderNumber} saved to Order History!`);
+    showToast(`✅ Order #${bill.orderNumber} saved!`);
 
-    postDbAction({ action: "createOrder", order: bill, seqState: state.orderSeq }).catch((err) =>
-      showToast(`DB save failed: ${err.message}`)
-    );
+    postDbAction({
+      action: "createOrder",
+      order: bill,
+      todayStartIso,
+      todayEndIso,
+      todayKey
+    })
+      .then((res) => {
+        if (res && res.assignedOrderNumber) {
+          const savedIdx = state.orders.findIndex((o) => o.id === bill.id);
+          if (savedIdx !== -1 && state.orders[savedIdx].orderNumber !== res.assignedOrderNumber) {
+            state.orders[savedIdx].orderNumber = res.assignedOrderNumber;
+            state.orders[savedIdx].billText = formatBillText(state.orders[savedIdx]);
+            saveOrdersToStorage();
+            if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+          }
+          if (res.seqState && res.seqState.dateKey === todayKey) {
+            state.orderSeq = res.seqState;
+            saveOrderSeq();
+            if (!state.editingOrderNumber) renderCart();
+          }
+        }
+      })
+      .catch((err) => showToast(`DB save failed: ${err.message}`));
   }
 
   function startEditingOrder(orderId, orderNumber) {

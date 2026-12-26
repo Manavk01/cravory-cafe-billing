@@ -212,23 +212,52 @@ module.exports = async function handler(req, res) {
     const { action } = body;
 
     if (action === "createOrder") {
-      const { order, seqState } = body;
+      const { order, todayStartIso, todayEndIso, todayKey } = body;
       if (!order || !order.id) {
         return res.status(400).json({ ok: false, error: "Order payload is required." });
       }
+
+      let assignedNumber = String(order.orderNumber || "1");
+      if (todayStartIso && todayEndIso) {
+        const { data: todayRows } = await sbFetch(
+          `orders?select=order_number&timestamp_iso=gte.${encodeURIComponent(
+            todayStartIso
+          )}&timestamp_iso=lte.${encodeURIComponent(todayEndIso)}`
+        );
+        const nums = (Array.isArray(todayRows) ? todayRows : [])
+          .map((r) => String(r.order_number || ""))
+          .filter((n) => /^\d+$/.test(n))
+          .map((n) => parseInt(n, 10));
+        const nextNum = nums.length > 0 ? Math.max(...nums) + 1 : 1;
+        assignedNumber = String(nextNum);
+      }
+
+      const finalOrder = {
+        ...order,
+        orderNumber: assignedNumber,
+        billText: String(order.billText || "").replace(
+          /^Bill No:\s*#\S+/m,
+          `Bill No: #${assignedNumber}`
+        )
+      };
+
       await sbFetch("orders", {
         method: "POST",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify(orderToRow(order))
+        body: JSON.stringify(orderToRow(finalOrder))
       });
-      if (seqState) {
-        await sbFetch("app_config?id=eq.default", {
-          method: "PATCH",
-          headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ seq_state: seqState, updated_at: new Date().toISOString() })
-        });
-      }
-      return res.status(200).json({ ok: true });
+
+      const nextSeqState = {
+        dateKey: todayKey || new Date().toISOString().slice(0, 10),
+        seq: parseInt(assignedNumber, 10) + 1
+      };
+      await sbFetch("app_config?id=eq.default", {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ seq_state: nextSeqState, updated_at: new Date().toISOString() })
+      });
+
+      return res.status(200).json({ ok: true, assignedOrderNumber: assignedNumber, seqState: nextSeqState });
     }
 
     if (action === "updateOrder") {
