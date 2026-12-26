@@ -158,9 +158,9 @@ module.exports = async function handler(req, res) {
       if (mode === "archive") {
         const isExport = q.export === "1";
         const page = Math.max(1, parseInt(q.page, 10) || 1);
-        const maxSize = isExport ? 5000 : 100;
+        const maxSize = isExport ? 1000 : 100;
         const pageSize = Math.min(maxSize, Math.max(10, parseInt(q.pageSize, 10) || 25));
-        const offset = isExport ? 0 : (page - 1) * pageSize;
+        const offset = (page - 1) * pageSize;
         const filterStr = buildFilterParams(q);
         const basePath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=${pageSize}&offset=${offset}`;
 
@@ -181,9 +181,9 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      // Default mode ("today"): fetch only today's orders + config + total DB count for storage monitor
+      // Default mode ("today"): fetch only today's orders (supports 400-2000 orders/day) + config + total DB count
       const filterStr = buildFilterParams(q);
-      const todayPath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=500`;
+      const todayPath = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.desc&limit=2000`;
 
       const [ordersResp, configRow, countResp] = await Promise.all([
         sbFetch(todayPath),

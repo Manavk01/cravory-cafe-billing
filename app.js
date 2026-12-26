@@ -1806,26 +1806,36 @@
 
     if (state.dbConnected && state.archive.totalCount > state.archive.orders.length) {
       el.archiveCsvBtn.disabled = true;
-      showToast(`Preparing CSV for ${state.archive.totalCount} orders...`);
+      showToast(`Exporting ${state.archive.totalCount.toLocaleString("en-IN")} orders to CSV...`);
       try {
         const { startIso, endIso } = getDayRangeIso(state.archive.fromDate, state.archive.toDate);
-        const qs = new URLSearchParams({
-          mode: "archive",
-          export: "1",
-          pageSize: "5000"
-        });
-        if (startIso) qs.set("startIso", startIso);
-        if (endIso) qs.set("endIso", endIso);
-        if (state.archive.search) qs.set("search", state.archive.search);
-        if (state.archive.payment !== "all") qs.set("payment", state.archive.payment);
-        if (state.archive.taken !== "all") qs.set("taken", state.archive.taken);
+        const chunkSize = 1000;
+        const totalPages = Math.ceil(state.archive.totalCount / chunkSize);
+        const allRows = [];
 
-        const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
-        const data = await res.json();
-        if (res.ok && data.ok) {
-          downloadOrdersCsv(data.orders || [], "cravory-filtered-orders");
-          return;
+        for (let p = 1; p <= totalPages; p += 1) {
+          const qs = new URLSearchParams({
+            mode: "archive",
+            export: "1",
+            page: String(p),
+            pageSize: String(chunkSize)
+          });
+          if (startIso) qs.set("startIso", startIso);
+          if (endIso) qs.set("endIso", endIso);
+          if (state.archive.search) qs.set("search", state.archive.search);
+          if (state.archive.payment !== "all") qs.set("payment", state.archive.payment);
+          if (state.archive.taken !== "all") qs.set("taken", state.archive.taken);
+
+          const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "Export failed");
+          const chunk = data.orders || [];
+          allRows.push(...chunk);
+          if (chunk.length < chunkSize) break;
         }
+
+        downloadOrdersCsv(allRows, "cravory-filtered-orders");
+        return;
       } catch (err) {
         showToast(`CSV export failed: ${err.message}`);
       } finally {
