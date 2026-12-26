@@ -11,7 +11,6 @@ window.CRAVORY_CONFIG = {
 
 window.CRAVORY_CATEGORIES = [
   { id: "all", name: "All Items", group: "All", icon: "🍽️" },
-  { id: "boba", name: "Boba & Bubble Tea", group: "Beverages", icon: "🧋" },
   { id: "cold-coffee", name: "Cold Coffee", group: "Coffee", icon: "🧊" },
   { id: "hot-coffee", name: "Hot Coffee", group: "Coffee", icon: "☕" },
   { id: "hot-chocolate", name: "Hot Chocolate", group: "Coffee", icon: "🍫" },
@@ -27,7 +26,8 @@ window.CRAVORY_CATEGORIES = [
   { id: "breads", name: "Breads & Nachos", group: "Food", icon: "🥖" },
   { id: "pasta", name: "Pasta", group: "Food", icon: "🍝" },
   { id: "maggie", name: "Maggie", group: "Food", icon: "🍜" },
-  { id: "desserts", name: "Desserts", group: "Desserts", icon: "🧇" }
+  { id: "desserts", name: "Desserts", group: "Desserts", icon: "🧇" },
+  { id: "boba", name: "Boba & Bubble Tea", group: "Beverages", icon: "🧋" }
 ];
 
 window.DEFAULT_MENU_ITEMS = [

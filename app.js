@@ -7,7 +7,9 @@
     MENU_OVERRIDES: "cravory_menu_overrides_v1",
     ORDERS: "cravory_orders_v1",
     SEQ: "cravory_order_seq_v1",
-    DRAFT_CART: "cravory_draft_cart_v1"
+    DRAFT_CART: "cravory_draft_cart_v1",
+    OFFLINE_QUEUE: "cravory_offline_queue_v1",
+    DB_CONFIGURED: "cravory_db_configured_v1"
   };
 
   const SESSION_KEYS = {
@@ -35,6 +37,9 @@
     editingOrderId: null,
     editingOrderNumber: null,
     dbConnected: false,
+    dbConfigured: loadDbConfiguredFlag(),
+    offlineQueue: loadOfflineQueue(),
+    isSyncingQueue: false,
     totalDbOrders: 0,
     storageAlertDismissed: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
@@ -189,11 +194,13 @@
     startClock();
     restoreDraftCart();
     applyLoggedRoleUI();
+    updateDbBadge();
     renderCategories();
     renderMenu();
     renderCart();
     updateHistoryBadge();
     bindEvents();
+    registerOfflineWorker();
     syncFromDatabase();
 
     if (!state.loggedRole) {
@@ -287,7 +294,7 @@
         ? state.settings.deletePassword || DEFAULT_DELETE_PASSWORD
         : state.settings.workerPassword || DEFAULT_WORKER_PASSWORD;
 
-    if (state.dbConnected) {
+    if (state.dbConnected && navigator.onLine) {
       el.loginSubmitBtn.disabled = true;
       try {
         await postDbAction({ action: "verifyLogin", role, password: entered });
@@ -296,10 +303,20 @@
         if (err.wrongPassword) {
           el.loginErrorText.classList.remove("hidden");
           el.loginPasswordInput.select();
+          return;
+        }
+        if (isNetworkOfflineError(err)) {
+          state.dbConnected = false;
+          updateDbBadge();
+          if (entered !== expected) {
+            el.loginErrorText.classList.remove("hidden");
+            el.loginPasswordInput.select();
+            return;
+          }
         } else {
           showToast(`Login check failed: ${err.message}`);
+          return;
         }
-        return;
       }
       el.loginSubmitBtn.disabled = false;
     } else if (entered !== expected) {
@@ -369,15 +386,241 @@
     }
   }
 
+  // --- Offline Storage Queue & Service Worker ---
+  function loadDbConfiguredFlag() {
+    try {
+      const val = localStorage.getItem(STORAGE_KEYS.DB_CONFIGURED);
+      if (val === "1") return true;
+      if (val === "0") return false;
+    } catch (_) {}
+    return null;
+  }
+
+  function saveDbConfiguredFlag(configured) {
+    state.dbConfigured = configured;
+    try {
+      localStorage.setItem(STORAGE_KEYS.DB_CONFIGURED, configured ? "1" : "0");
+    } catch (_) {}
+  }
+
+  function loadOfflineQueue() {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.OFFLINE_QUEUE));
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveOfflineQueue() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.OFFLINE_QUEUE, JSON.stringify(state.offlineQueue));
+    } catch (_) {}
+  }
+
+  function isOrderPendingSync(orderId) {
+    if (!orderId || !state.offlineQueue.length) return false;
+    return state.offlineQueue.some((entry) => {
+      const p = entry && entry.payload;
+      if (!p) return false;
+      return p.id === orderId || (p.order && p.order.id === orderId);
+    });
+  }
+
+  function isNetworkOfflineError(err) {
+    if (!navigator.onLine) return true;
+    if (!err) return false;
+    if (err.isNetworkError) return true;
+    if (err.name === "TypeError") return true;
+    return /failed to fetch|networkerror|load failed|offline|network request failed/i.test(
+      String(err.message || "")
+    );
+  }
+
+  function registerOfflineWorker() {
+    if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  }
+
   // --- Cloud Database Sync (Supabase via /api/db) ---
   function updateDbBadge() {
     if (!el.dbStatusBadge) return;
-    el.dbStatusBadge.classList.toggle("cloud", state.dbConnected);
-    el.dbStatusBadge.classList.toggle("local", !state.dbConnected);
-    el.dbStatusText.textContent = state.dbConnected ? "Cloud DB" : "Local";
-    el.dbStatusBadge.title = state.dbConnected
-      ? "Synced with Supabase Cloud Database"
-      : "Saving in browser localStorage (add Supabase keys in Vercel for Cloud DB)";
+    const pendingCount = state.offlineQueue.length;
+    const offlineNow = !navigator.onLine || !state.dbConnected;
+
+    el.dbStatusBadge.classList.remove("cloud", "local", "offline", "syncing");
+
+    if (state.isSyncingQueue) {
+      el.dbStatusBadge.classList.add("syncing");
+      el.dbStatusText.textContent = `Syncing (${pendingCount})...`;
+      el.dbStatusBadge.title = `Uploading ${pendingCount} offline update(s) to Supabase`;
+      return;
+    }
+
+    if (state.dbConnected && navigator.onLine && pendingCount === 0) {
+      el.dbStatusBadge.classList.add("cloud");
+      el.dbStatusText.textContent = "Cloud DB";
+      el.dbStatusBadge.title = "Online & synced with Supabase Cloud Database (click to refresh)";
+      return;
+    }
+
+    if (pendingCount > 0) {
+      el.dbStatusBadge.classList.add("offline");
+      el.dbStatusText.textContent = `Offline (${pendingCount})`;
+      el.dbStatusBadge.title = `${pendingCount} offline change(s) waiting for Wi-Fi to auto-sync (click to retry)`;
+      return;
+    }
+
+    if (offlineNow && (!navigator.onLine || state.dbConfigured === true)) {
+      el.dbStatusBadge.classList.add("offline");
+      el.dbStatusText.textContent = "Offline";
+      el.dbStatusBadge.title = "No Wi-Fi — orders save locally and auto-sync when back online";
+      return;
+    }
+
+    el.dbStatusBadge.classList.add("local");
+    el.dbStatusText.textContent = "Local";
+    el.dbStatusBadge.title = "Saving in browser localStorage (click to check Cloud DB)";
+  }
+
+  function applyAssignedOrderNumberLocally(orderId, assignedOrderNumber, seqState, todayKey) {
+    const savedIdx = state.orders.findIndex((o) => o.id === orderId);
+    if (savedIdx !== -1 && state.orders[savedIdx].orderNumber !== assignedOrderNumber) {
+      state.orders[savedIdx].orderNumber = assignedOrderNumber;
+      state.orders[savedIdx].billText = formatBillText(state.orders[savedIdx]);
+      saveOrdersToStorage();
+    }
+
+    // Keep any queued edits for this same order aligned with the synced bill number
+    let queueUpdated = false;
+    state.offlineQueue.forEach((entry) => {
+      if (
+        entry.payload &&
+        entry.payload.action === "updateOrder" &&
+        entry.payload.order &&
+        entry.payload.order.id === orderId
+      ) {
+        entry.payload.order.orderNumber = assignedOrderNumber;
+        entry.payload.order.billText = formatBillText(entry.payload.order);
+        queueUpdated = true;
+      }
+    });
+    if (queueUpdated) saveOfflineQueue();
+
+    if (seqState && seqState.dateKey === todayKey) {
+      state.orderSeq = seqState;
+      saveOrderSeq();
+      if (!state.editingOrderNumber) renderCart();
+    }
+  }
+
+  let activeFlushPromise = null;
+  async function flushOfflineQueue() {
+    if (activeFlushPromise) return activeFlushPromise;
+    if (window.location.protocol === "file:" || !navigator.onLine) return false;
+    if (state.dbConfigured === false || state.offlineQueue.length === 0) return false;
+
+    activeFlushPromise = (async () => {
+      state.isSyncingQueue = true;
+      updateDbBadge();
+      let syncedCount = 0;
+
+      try {
+        while (state.offlineQueue.length > 0) {
+          if (!navigator.onLine) break;
+          const entry = state.offlineQueue[0];
+          const payload = entry && entry.payload;
+          if (!payload) {
+            state.offlineQueue.shift();
+            saveOfflineQueue();
+            continue;
+          }
+
+          try {
+            const res = await postDbAction(payload);
+            if (payload.action === "createOrder" && res && res.assignedOrderNumber && payload.order) {
+              applyAssignedOrderNumberLocally(
+                payload.order.id,
+                res.assignedOrderNumber,
+                res.seqState,
+                payload.todayKey || getTodayDateKey()
+              );
+            }
+            state.offlineQueue.shift();
+            saveOfflineQueue();
+            syncedCount += 1;
+          } catch (err) {
+            if (isNetworkOfflineError(err)) {
+              state.dbConnected = false;
+              break;
+            }
+            // Drop malformed 4xx client error so one bad record never blocks newer orders
+            if (err.status >= 400 && err.status < 500) {
+              state.offlineQueue.shift();
+              saveOfflineQueue();
+            } else {
+              break;
+            }
+          }
+        }
+      } finally {
+        state.isSyncingQueue = false;
+        updateDbBadge();
+        if (!el.historyModal.classList.contains("hidden")) {
+          renderHistoryModalContent();
+        }
+      }
+
+      return syncedCount > 0;
+    })();
+
+    try {
+      return await activeFlushPromise;
+    } finally {
+      activeFlushPromise = null;
+    }
+  }
+
+  function enqueueOfflineAction(payload) {
+    state.offlineQueue.push({
+      id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      queuedAt: Date.now(),
+      payload
+    });
+    saveOfflineQueue();
+    updateDbBadge();
+    if (!el.historyModal.classList.contains("hidden")) {
+      renderHistoryModalContent();
+    }
+  }
+
+  async function sendOrQueueDbAction(payload) {
+    if (window.location.protocol === "file:" || state.dbConfigured === false) {
+      return { ok: true, localOnly: true };
+    }
+
+    if (!navigator.onLine || state.offlineQueue.length > 0) {
+      enqueueOfflineAction(payload);
+      if (navigator.onLine) {
+        flushOfflineQueue().then((didSync) => {
+          if (didSync && state.offlineQueue.length === 0) syncFromDatabase(true);
+        });
+      }
+      return { ok: true, queued: true };
+    }
+
+    try {
+      return await postDbAction(payload);
+    } catch (err) {
+      if (isNetworkOfflineError(err)) {
+        state.dbConnected = false;
+        enqueueOfflineAction(payload);
+        showToast("📶 Offline — saved on device, will auto-sync when Wi-Fi returns");
+        return { ok: true, queued: true };
+      }
+      throw err;
+    }
   }
 
   function getDayRangeIso(dateStrStart, dateStrEnd) {
@@ -406,13 +649,39 @@
       return;
     }
 
+    if (!navigator.onLine) {
+      state.dbConnected = false;
+      updateDbBadge();
+      if (!silent) {
+        showToast(
+          state.offlineQueue.length > 0
+            ? `📶 Offline — ${state.offlineQueue.length} update(s) saved locally & waiting for Wi-Fi`
+            : "📶 Offline — new orders will save locally & auto-sync later"
+        );
+      }
+      return;
+    }
+
     try {
+      const pendingBefore = state.offlineQueue.length;
+      if (pendingBefore > 0) {
+        await flushOfflineQueue();
+        if (state.offlineQueue.length === 0 && pendingBefore > 0) {
+          showToast(`✅ Synced ${pendingBefore} offline update(s) to Cloud DB!`);
+        }
+      }
+
       const { startIso, endIso } = getTodayRangeIso();
       const qs = new URLSearchParams({ mode: "today", startIso, endIso });
       const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
-      if (!res.ok) throw new Error("DB endpoint unavailable");
+      if (!res.ok) {
+        const err = new Error("DB endpoint unavailable");
+        if (res.status >= 500) err.isNetworkError = true;
+        throw err;
+      }
       const data = await res.json();
 
+      saveDbConfiguredFlag(Boolean(data.configured));
       if (!data.configured) {
         state.dbConnected = false;
         updateDbBadge();
@@ -426,32 +695,35 @@
       updateDbBadge();
       updateStorageMeterUI();
 
-      if (Array.isArray(data.orders)) {
-        state.orders = data.orders.map((o) => ({
-          ...o,
-          id: o.id || `${o.orderNumber}_${o.timestampIso || Date.now()}`,
-          takenByCustomer: Boolean(o.takenByCustomer),
-          takenAt: o.takenAt || null
-        }));
-        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(state.orders));
-        updateHistoryBadge();
-      }
+      // Only replace local orders/config when there are no unsynced offline changes waiting
+      if (state.offlineQueue.length === 0) {
+        if (Array.isArray(data.orders)) {
+          state.orders = data.orders.map((o) => ({
+            ...o,
+            id: o.id || `${o.orderNumber}_${o.timestampIso || Date.now()}`,
+            takenByCustomer: Boolean(o.takenByCustomer),
+            takenAt: o.takenAt || null
+          }));
+          localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(state.orders));
+          updateHistoryBadge();
+        }
 
-      if (data.settings && typeof data.settings === "object") {
-        state.settings = {
-          shopName: data.settings.shopName || state.settings.shopName || window.CRAVORY_CONFIG.shopName,
-          ownerEmail: data.settings.ownerEmail ?? state.settings.ownerEmail ?? "",
-          web3formsKey: data.settings.web3formsKey ?? state.settings.web3formsKey ?? "",
-          deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD,
-          workerPassword: data.settings.workerPassword || state.settings.workerPassword || DEFAULT_WORKER_PASSWORD
-        };
-        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
-      }
+        if (data.settings && typeof data.settings === "object") {
+          state.settings = {
+            shopName: data.settings.shopName || state.settings.shopName || window.CRAVORY_CONFIG.shopName,
+            ownerEmail: data.settings.ownerEmail ?? state.settings.ownerEmail ?? "",
+            web3formsKey: data.settings.web3formsKey ?? state.settings.web3formsKey ?? "",
+            deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD,
+            workerPassword: data.settings.workerPassword || state.settings.workerPassword || DEFAULT_WORKER_PASSWORD
+          };
+          localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+        }
 
-      if (data.menuOverrides && typeof data.menuOverrides === "object") {
-        localStorage.setItem(STORAGE_KEYS.MENU_OVERRIDES, JSON.stringify(data.menuOverrides));
-        state.menu = buildMenuWithOverrides();
-        renderMenu();
+        if (data.menuOverrides && typeof data.menuOverrides === "object") {
+          localStorage.setItem(STORAGE_KEYS.MENU_OVERRIDES, JSON.stringify(data.menuOverrides));
+          state.menu = buildMenuWithOverrides();
+          renderMenu();
+        }
       }
 
       const todayKey = getTodayDateKey();
@@ -478,24 +750,39 @@
       if (!el.historyModal.classList.contains("hidden")) {
         renderHistoryModalContent();
       }
+      if (!silent) showToast("✅ Cloud DB synced!");
     } catch (err) {
       state.dbConnected = false;
       updateDbBadge();
-      if (!silent) showToast(`DB sync warning: ${err.message}`);
+      if (!silent) showToast(`Offline / DB sync warning: ${err.message}`);
     }
   }
 
   async function postDbAction(payload) {
-    if (!state.dbConnected) return { ok: true, localOnly: true };
-    const res = await fetch("/api/db", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    if (!navigator.onLine) {
+      const err = new Error("Offline");
+      err.isNetworkError = true;
+      throw err;
+    }
+
+    let res;
+    try {
+      res = await fetch("/api/db", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    } catch (netErr) {
+      netErr.isNetworkError = true;
+      throw netErr;
+    }
+
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
       const err = new Error(data.error || "Database sync failed");
+      err.status = res.status;
       err.wrongPassword = Boolean(data.wrongPassword);
+      if (res.status >= 502 && res.status <= 504) err.isNetworkError = true;
       throw err;
     }
     return data;
@@ -1151,7 +1438,7 @@
         el.previewModal.classList.add("hidden");
         el.billPanel.classList.remove("mobile-open");
         showToast(`💾 Order #${editedNum} updated!`);
-        postDbAction({ action: "updateOrder", order: updatedBill }).catch((err) =>
+        sendOrQueueDbAction({ action: "updateOrder", order: updatedBill }).catch((err) =>
           showToast(`DB sync failed: ${err.message}`)
         );
         return;
@@ -1181,7 +1468,7 @@
     el.billPanel.classList.remove("mobile-open");
     showToast(`✅ Order #${bill.orderNumber} saved!`);
 
-    postDbAction({
+    sendOrQueueDbAction({
       action: "createOrder",
       order: bill,
       todayStartIso,
@@ -1190,18 +1477,8 @@
     })
       .then((res) => {
         if (res && res.assignedOrderNumber) {
-          const savedIdx = state.orders.findIndex((o) => o.id === bill.id);
-          if (savedIdx !== -1 && state.orders[savedIdx].orderNumber !== res.assignedOrderNumber) {
-            state.orders[savedIdx].orderNumber = res.assignedOrderNumber;
-            state.orders[savedIdx].billText = formatBillText(state.orders[savedIdx]);
-            saveOrdersToStorage();
-            if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
-          }
-          if (res.seqState && res.seqState.dateKey === todayKey) {
-            state.orderSeq = res.seqState;
-            saveOrderSeq();
-            if (!state.editingOrderNumber) renderCart();
-          }
+          applyAssignedOrderNumberLocally(bill.id, res.assignedOrderNumber, res.seqState, todayKey);
+          if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
         }
       })
       .catch((err) => showToast(`DB save failed: ${err.message}`));
@@ -1329,7 +1606,7 @@
     if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
     if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
 
-    postDbAction({ action: "updateOrder", order }).catch((err) =>
+    sendOrQueueDbAction({ action: "updateOrder", order }).catch((err) =>
       showToast(`DB sync failed: ${err.message}`)
     );
 
@@ -1351,7 +1628,7 @@
     if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
     if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
 
-    postDbAction({ action: "updateOrder", order }).catch((err) =>
+    sendOrQueueDbAction({ action: "updateOrder", order }).catch((err) =>
       showToast(`DB sync failed: ${err.message}`)
     );
 
@@ -1368,7 +1645,7 @@
     if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
     if (!el.archiveModal.classList.contains("hidden")) renderArchiveList();
 
-    postDbAction({
+    sendOrQueueDbAction({
       action: "toggleTaken",
       id: order.id,
       takenByCustomer: order.takenByCustomer,
@@ -1674,6 +1951,7 @@
           </div>
         </div>
         <div class="history-right-badges">
+          ${isOrderPendingSync(ord.id) ? `<span class="sync-pending-badge">📶 Offline Pending</span>` : ""}
           ${statusBadge}
           ${paymentBadge}
           <span class="history-total-amount">${formatCurrency(ord.total)}</span>
@@ -2336,7 +2614,7 @@
     el.settingsModal.classList.add("hidden");
     showToast("Shop settings & menu prices saved!");
 
-    postDbAction({
+    sendOrQueueDbAction({
       action: "saveConfig",
       settings: state.settings,
       menuOverrides: overrides
@@ -2686,8 +2964,38 @@
       renderMenuEditor();
       renderMenu();
       showToast("Menu prices reset to default");
-      postDbAction({ action: "saveConfig", menuOverrides: {} }).catch(() => {});
+      sendOrQueueDbAction({ action: "saveConfig", menuOverrides: {} }).catch(() => {});
     });
+
+    if (el.dbStatusBadge) {
+      el.dbStatusBadge.addEventListener("click", () => {
+        syncFromDatabase(false);
+      });
+    }
+
+    window.addEventListener("online", () => {
+      updateDbBadge();
+      showToast("📶 Wi-Fi connected — syncing offline data...");
+      syncFromDatabase(true);
+    });
+
+    window.addEventListener("offline", () => {
+      state.dbConnected = false;
+      updateDbBadge();
+      showToast("📶 Wi-Fi disconnected — Offline Mode active, orders will sync later.");
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && navigator.onLine && state.offlineQueue.length > 0) {
+        syncFromDatabase(true);
+      }
+    });
+
+    setInterval(() => {
+      if (navigator.onLine && state.offlineQueue.length > 0 && !state.isSyncingQueue) {
+        syncFromDatabase(true);
+      }
+    }, 15000);
 
     // Close modal buttons & backdrop clicks
     document.querySelectorAll(".close-modal").forEach((btn) => {
