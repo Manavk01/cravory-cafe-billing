@@ -348,8 +348,21 @@
       }
 
       const todayKey = getTodayDateKey();
-      if (data.seqState && data.seqState.dateKey === todayKey && Number.isFinite(data.seqState.seq)) {
-        if (data.seqState.seq > state.orderSeq.seq) {
+      const numericToday = state.orders
+        .filter((o) => isOrderToday(o) && /^\d+$/.test(String(o.orderNumber)))
+        .map((o) => parseInt(o.orderNumber, 10));
+
+      ensureTodaySeq();
+      if (numericToday.length > 0) {
+        const nextExpected = Math.max(...numericToday) + 1;
+        state.orderSeq = { dateKey: todayKey, seq: nextExpected };
+        saveOrderSeq();
+      } else if (data.seqState && data.seqState.dateKey === todayKey && Number.isFinite(data.seqState.seq)) {
+        // Ignore legacy CC-101+ seq when no numeric 1,2,3... orders exist yet today
+        const hasLegacyToday = state.orders.some(
+          (o) => isOrderToday(o) && /^CC-/i.test(String(o.orderNumber))
+        );
+        if (!hasLegacyToday && data.seqState.seq > state.orderSeq.seq) {
           state.orderSeq = data.seqState;
           saveOrderSeq();
         }
@@ -451,11 +464,19 @@
     const todayKey = getTodayDateKey();
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SEQ));
-      if (saved && saved.dateKey === todayKey && Number.isFinite(saved.seq)) {
+      if (saved && saved.dateKey === todayKey && saved.v2 === true && Number.isFinite(saved.seq)) {
         return saved;
       }
     } catch (_) {}
-    return { dateKey: todayKey, seq: 101 };
+    return { dateKey: todayKey, seq: 1, v2: true };
+  }
+
+  function ensureTodaySeq() {
+    const todayKey = getTodayDateKey();
+    if (!state.orderSeq || state.orderSeq.dateKey !== todayKey || state.orderSeq.v2 !== true) {
+      state.orderSeq = { dateKey: todayKey, seq: 1, v2: true };
+      saveOrderSeq();
+    }
   }
 
   function saveOrderSeq() {
@@ -471,7 +492,8 @@
   }
 
   function getCurrentBillNumber() {
-    return `CC-${state.orderSeq.seq}`;
+    ensureTodaySeq();
+    return `${state.orderSeq.seq}`;
   }
 
   // --- Formatting Helpers ---
@@ -502,6 +524,11 @@
         second: "2-digit",
         hour12: true
       });
+      if (state.orderSeq && state.orderSeq.dateKey !== getTodayDateKey()) {
+        ensureTodaySeq();
+        if (!state.editingOrderNumber) renderCart();
+        updateHistoryBadge();
+      }
     };
     tick();
     setInterval(tick, 1000);
