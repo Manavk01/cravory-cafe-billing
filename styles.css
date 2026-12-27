@@ -1213,21 +1213,21 @@ input {
 .cash-change-box {
   background: #f8fafc;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 5px 7px;
+  border-radius: 9px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .cash-change-top {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .cash-change-label {
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--text-muted);
   white-space: nowrap;
@@ -1237,10 +1237,10 @@ input {
   flex: 1;
   min-width: 78px;
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  padding: 4px 8px;
+  border-radius: 7px;
+  padding: 6px 10px;
   background: #ffffff;
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   font-weight: 700;
   text-align: left;
   outline: none;
@@ -1254,7 +1254,7 @@ input {
 .quick-note-chips {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   margin-left: auto;
 }
 
@@ -1262,9 +1262,9 @@ input {
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: var(--text);
-  border-radius: 6px;
-  padding: 3px 6px;
-  font-size: 0.69rem;
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -1279,9 +1279,9 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-size: 0.77rem;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 0.86rem;
   font-weight: 700;
 }
 
