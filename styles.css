@@ -1142,14 +1142,24 @@ input {
 }
 
 .pay-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: 1px solid var(--border);
   background: #ffffff;
   border-radius: 7px;
-  padding: 4px 3px;
+  padding: 5px 3px;
   font-size: 0.72rem;
   font-weight: 600;
   cursor: pointer;
   color: var(--text);
+  white-space: nowrap;
+}
+
+.pay-icon {
+  font-size: 0.96rem;
+  line-height: 1;
 }
 
 .pay-pill.active {
