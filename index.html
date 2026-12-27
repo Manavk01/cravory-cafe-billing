@@ -27,17 +27,6 @@
       </div>
     </div>
 
-    <div class="topbar-search">
-      <span class="search-icon" aria-hidden="true">🔍</span>
-      <input
-        id="searchInput"
-        type="search"
-        placeholder="Search coffee, boba, shake, pizza, pasta, brownie..."
-        autocomplete="off"
-      />
-      <button id="clearSearchBtn" class="icon-clear hidden" type="button" aria-label="Clear search">✕</button>
-    </div>
-
     <div class="topbar-actions">
       <div class="live-clock" id="liveClock" title="Current live order time">
         <span class="clock-dot"></span>
@@ -87,11 +76,21 @@
       <!-- Category Pills -->
       <div class="category-bar" id="categoryBar" role="tablist" aria-label="Menu Categories"></div>
 
-      <!-- Menu Header Summary -->
+      <!-- Menu Header Summary & Search -->
       <div class="menu-meta-bar">
-        <div>
+        <div class="menu-meta-title">
           <h2 id="activeCategoryTitle" class="section-heading">All Items</h2>
           <p id="menuCountText" class="section-sub">Showing 0 items</p>
+        </div>
+        <div class="menu-search-box">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Search coffee, boba, shake, pizza, pasta, brownie..."
+            autocomplete="off"
+          />
+          <button id="clearSearchBtn" class="icon-clear hidden" type="button" aria-label="Clear search">✕</button>
         </div>
         <button id="customItemBtn" class="btn btn-soft" type="button">
           + Custom Item

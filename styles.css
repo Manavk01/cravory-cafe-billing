@@ -92,60 +92,61 @@ input {
   color: rgba(255, 255, 255, 0.85);
 }
 
-.topbar-search {
+.menu-search-box {
   position: relative;
   flex: 1;
-  max-width: 460px;
+  max-width: 560px;
+  min-width: 260px;
 }
 
-.topbar-search input {
+.menu-search-box input {
   width: 100%;
-  padding: 9px 34px 9px 36px;
+  padding: 11px 38px 11px 40px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 0.9rem;
-  outline: none;
-  transition: background 0.18s ease, border-color 0.18s ease;
-}
-
-.topbar-search input::placeholder {
-  color: rgba(255, 255, 255, 0.76);
-}
-
-.topbar-search input:focus {
+  border: 1.5px solid var(--border);
   background: #ffffff;
   color: var(--text);
-  border-color: #ffffff;
+  font-size: 0.96rem;
+  outline: none;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.topbar-search input:focus::placeholder {
+.menu-search-box input::placeholder {
   color: var(--text-muted);
+}
+
+.menu-search-box input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
 }
 
 .search-icon {
   position: absolute;
-  left: 12px;
+  left: 14px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.9rem;
+  font-size: 1rem;
   pointer-events: none;
 }
 
 .icon-clear {
   position: absolute;
-  right: 10px;
+  right: 12px;
   top: 50%;
   transform: translateY(-50%);
   border: none;
-  background: rgba(15, 23, 42, 0.2);
-  color: #ffffff;
-  width: 20px;
-  height: 20px;
+  background: #e2e8f0;
+  color: var(--text);
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.icon-clear:hover {
+  background: #cbd5e1;
 }
 
 .topbar-actions {
@@ -623,7 +624,11 @@ input {
   align-items: center;
   justify-content: space-between;
   margin: 0 0 10px;
-  gap: 10px;
+  gap: 12px;
+}
+
+.menu-meta-title {
+  flex-shrink: 0;
 }
 
 .section-heading {
@@ -2194,8 +2199,16 @@ input {
   }
 
   .menu-meta-bar {
-    margin: 8px 0 12px;
+    margin: 6px 0 12px;
+    flex-wrap: wrap;
   }
+
+  .menu-search-box {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
   .topbar {
     flex-wrap: wrap;
     padding: 10px 14px;
@@ -2208,12 +2221,6 @@ input {
 
   .topbar-actions {
     order: 2;
-  }
-
-  .topbar-search {
-    order: 3;
-    flex-basis: 100%;
-    max-width: none;
   }
 
   .live-clock,
