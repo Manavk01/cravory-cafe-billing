@@ -36,6 +36,7 @@
     historyFilter: "all",
     editingOrderId: null,
     editingOrderNumber: null,
+    isSavingOrder: false,
     dbConnected: false,
     dbConfigured: loadDbConfiguredFlag(),
     offlineQueue: loadOfflineQueue(),
@@ -595,31 +596,44 @@
     }
   }
 
+  let dbWriteChain = Promise.resolve();
+  let activeWriteCount = 0;
+
   async function sendOrQueueDbAction(payload) {
     if (window.location.protocol === "file:" || state.dbConfigured === false) {
       return { ok: true, localOnly: true };
     }
 
-    if (!navigator.onLine || state.offlineQueue.length > 0) {
-      enqueueOfflineAction(payload);
-      if (navigator.onLine) {
-        flushOfflineQueue().then((didSync) => {
-          if (didSync && state.offlineQueue.length === 0) syncFromDatabase(true);
-        });
-      }
-      return { ok: true, queued: true };
-    }
-
-    try {
-      return await postDbAction(payload);
-    } catch (err) {
-      if (isNetworkOfflineError(err)) {
-        state.dbConnected = false;
+    activeWriteCount += 1;
+    const runTask = dbWriteChain.then(async () => {
+      if (!navigator.onLine || state.offlineQueue.length > 0) {
         enqueueOfflineAction(payload);
-        showToast("📶 Offline — saved on device, will auto-sync when Wi-Fi returns");
+        if (navigator.onLine) {
+          flushOfflineQueue().then((didSync) => {
+            if (didSync && state.offlineQueue.length === 0) syncFromDatabase(true);
+          });
+        }
         return { ok: true, queued: true };
       }
-      throw err;
+
+      try {
+        return await postDbAction(payload);
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          state.dbConnected = false;
+          enqueueOfflineAction(payload);
+          showToast("📶 Offline — saved on device, will auto-sync when Wi-Fi returns");
+          return { ok: true, queued: true };
+        }
+        throw err;
+      }
+    });
+
+    dbWriteChain = runTask.catch(() => {});
+    try {
+      return await runTask;
+    } finally {
+      activeWriteCount = Math.max(0, activeWriteCount - 1);
     }
   }
 
@@ -663,6 +677,10 @@
     }
 
     try {
+      if (activeWriteCount > 0) {
+        await dbWriteChain;
+      }
+
       const pendingBefore = state.offlineQueue.length;
       if (pendingBefore > 0) {
         await flushOfflineQueue();
@@ -695,8 +713,8 @@
       updateDbBadge();
       updateStorageMeterUI();
 
-      // Only replace local orders/config when there are no unsynced offline changes waiting
-      if (state.offlineQueue.length === 0) {
+      // Only replace local orders/config when there are no unsynced offline or in-flight writes
+      if (state.offlineQueue.length === 0 && activeWriteCount === 0) {
         if (Array.isArray(data.orders)) {
           state.orders = data.orders.map((o) => ({
             ...o,
@@ -1422,66 +1440,75 @@
   }
 
   async function saveCurrentOrder() {
-    if (state.cart.length === 0) return;
+    if (state.isSavingOrder || state.cart.length === 0) return;
+    state.isSavingOrder = true;
+    el.saveOrderBtn.disabled = true;
+    el.previewSaveOrderBtn.disabled = true;
 
-    if (state.editingOrderNumber) {
-      const idx = state.orders.findIndex((o) =>
-        state.editingOrderId ? o.id === state.editingOrderId : o.orderNumber === state.editingOrderNumber
-      );
-      if (idx !== -1) {
-        const updatedBill = buildBillData(new Date(), state.orders[idx]);
-        updatedBill.billText = formatBillText(updatedBill);
-        state.orders[idx] = updatedBill;
-        saveOrdersToStorage();
-        const editedNum = updatedBill.orderNumber;
-        resetCurrentOrder();
-        el.previewModal.classList.add("hidden");
-        el.billPanel.classList.remove("mobile-open");
-        showToast(`💾 Order #${editedNum} updated!`);
-        sendOrQueueDbAction({ action: "updateOrder", order: updatedBill }).catch((err) =>
-          showToast(`DB sync failed: ${err.message}`)
+    try {
+      if (state.editingOrderNumber) {
+        const idx = state.orders.findIndex((o) =>
+          state.editingOrderId ? o.id === state.editingOrderId : o.orderNumber === state.editingOrderNumber
         );
-        return;
-      }
-      state.editingOrderId = null;
-      state.editingOrderNumber = null;
-    }
-
-    const bill = buildBillData(new Date());
-    bill.billText = formatBillText(bill);
-
-    state.orders.unshift(bill);
-    saveOrdersToStorage();
-    if (state.dbConnected) {
-      state.totalDbOrders += 1;
-      updateStorageMeterUI();
-    }
-
-    const { startIso: todayStartIso, endIso: todayEndIso } = getTodayRangeIso();
-    const todayKey = getTodayDateKey();
-
-    state.orderSeq.seq += 1;
-    saveOrderSeq();
-
-    resetCurrentOrder();
-    el.previewModal.classList.add("hidden");
-    el.billPanel.classList.remove("mobile-open");
-    showToast(`✅ Order #${bill.orderNumber} saved!`);
-
-    sendOrQueueDbAction({
-      action: "createOrder",
-      order: bill,
-      todayStartIso,
-      todayEndIso,
-      todayKey
-    })
-      .then((res) => {
-        if (res && res.assignedOrderNumber) {
-          applyAssignedOrderNumberLocally(bill.id, res.assignedOrderNumber, res.seqState, todayKey);
-          if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+        if (idx !== -1) {
+          const updatedBill = buildBillData(new Date(), state.orders[idx]);
+          updatedBill.billText = formatBillText(updatedBill);
+          state.orders[idx] = updatedBill;
+          saveOrdersToStorage();
+          const editedNum = updatedBill.orderNumber;
+          resetCurrentOrder();
+          el.previewModal.classList.add("hidden");
+          el.billPanel.classList.remove("mobile-open");
+          showToast(`💾 Order #${editedNum} updated!`);
+          sendOrQueueDbAction({ action: "updateOrder", order: updatedBill }).catch((err) =>
+            showToast(`DB sync failed: ${err.message}`)
+          );
+          return;
         }
+        state.editingOrderId = null;
+        state.editingOrderNumber = null;
+      }
+
+      const bill = buildBillData(new Date());
+      bill.billText = formatBillText(bill);
+
+      state.orders.unshift(bill);
+      saveOrdersToStorage();
+      if (state.dbConnected) {
+        state.totalDbOrders += 1;
+        updateStorageMeterUI();
+      }
+
+      const { startIso: todayStartIso, endIso: todayEndIso } = getTodayRangeIso();
+      const todayKey = getTodayDateKey();
+
+      state.orderSeq.seq += 1;
+      saveOrderSeq();
+
+      resetCurrentOrder();
+      el.previewModal.classList.add("hidden");
+      el.billPanel.classList.remove("mobile-open");
+      showToast(`✅ Order #${bill.orderNumber} saved!`);
+
+      sendOrQueueDbAction({
+        action: "createOrder",
+        order: bill,
+        todayStartIso,
+        todayEndIso,
+        todayKey
       })
-      .catch((err) => showToast(`DB save failed: ${err.message}`));
+        .then((res) => {
+          if (res && res.assignedOrderNumber) {
+            applyAssignedOrderNumberLocally(bill.id, res.assignedOrderNumber, res.seqState, todayKey);
+            if (!el.historyModal.classList.contains("hidden")) renderHistoryModalContent();
+          }
+        })
+        .catch((err) => showToast(`DB save failed: ${err.message}`));
+    } finally {
+      state.isSavingOrder = false;
+      el.previewSaveOrderBtn.disabled = false;
+      el.saveOrderBtn.disabled = state.cart.length === 0;
+    }
   }
 
   function startEditingOrder(orderId, orderNumber) {
