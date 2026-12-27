@@ -30,6 +30,9 @@
     cart: [],
     orderType: "Dine-In",
     paymentMode: "Cash",
+    splitCash: 0,
+    splitUpi: 0,
+    cashGiven: 0,
     discount: 0,
     orders: loadOrders(),
     orderSeq: loadOrderSeq(),
@@ -85,6 +88,12 @@
     discountLine: document.getElementById("discountLine"),
     discountAmountDisplay: document.getElementById("discountAmountDisplay"),
     grandTotalDisplay: document.getElementById("grandTotalDisplay"),
+    splitPayBox: document.getElementById("splitPayBox"),
+    splitCashInput: document.getElementById("splitCashInput"),
+    splitUpiInput: document.getElementById("splitUpiInput"),
+    cashChangeBox: document.getElementById("cashChangeBox"),
+    cashGivenInput: document.getElementById("cashGivenInput"),
+    cashChangeResult: document.getElementById("cashChangeResult"),
     saveOrderBtn: document.getElementById("saveOrderBtn"),
     previewBillBtn: document.getElementById("previewBillBtn"),
     copyBillBtn: document.getElementById("copyBillBtn"),
@@ -215,6 +224,8 @@
         cart: state.cart,
         orderType: state.orderType,
         paymentMode: state.paymentMode,
+        splitCash: state.splitCash,
+        splitUpi: state.splitUpi,
         discount: state.discount,
         customerName: el.customerNameInput.value,
         customerPhone: el.customerPhoneInput.value,
@@ -233,7 +244,10 @@
       if (!draft || typeof draft !== "object") return;
       if (Array.isArray(draft.cart)) state.cart = draft.cart;
       if (draft.orderType) state.orderType = draft.orderType;
-      if (draft.paymentMode) state.paymentMode = draft.paymentMode;
+      if (draft.paymentMode && draft.paymentMode !== "Card") state.paymentMode = draft.paymentMode;
+      state.splitCash = Math.max(0, Number(draft.splitCash) || 0);
+      state.splitUpi = Math.max(0, Number(draft.splitUpi) || 0);
+      state.cashGiven = 0;
       if (Number.isFinite(Number(draft.discount))) state.discount = Math.max(0, Number(draft.discount));
       state.editingOrderId = draft.editingOrderId || null;
       state.editingOrderNumber = draft.editingOrderNumber || null;
@@ -1049,6 +1063,13 @@
           <span>${formatCurrency(item.price + addon.price)}</span>
         </button>
       `;
+    } else if (item.isAddonItem) {
+      actionsHtml = `
+        <button type="button" class="add-pill" data-action="add-plain">
+          <span>+ Add Wrap</span>
+          <span>+${formatCurrency(item.price)}</span>
+        </button>
+      `;
     } else {
       actionsHtml = `
         <button type="button" class="add-pill primary-fill" data-action="add-plain">
@@ -1263,6 +1284,7 @@
     }
 
     el.grandTotalDisplay.textContent = formatCurrency(grandTotal);
+    renderPaymentHelpersUI(grandTotal);
 
     const hasItems = state.cart.length > 0;
     el.saveOrderBtn.disabled = !hasItems;
@@ -1363,6 +1385,79 @@
     return total;
   }
 
+  function renderPaymentHelpersUI(grandTotal = calculateTotals().grandTotal) {
+    const isSplitMode = state.paymentMode === "Cash+UPI";
+    if (el.splitPayBox) {
+      el.splitPayBox.classList.toggle("hidden", !isSplitMode);
+      if (isSplitMode) {
+        const clampedCash = Math.max(0, Math.min(grandTotal, Number(state.splitCash) || 0));
+        state.splitCash = clampedCash;
+        state.splitUpi = Math.max(0, grandTotal - clampedCash);
+        if (document.activeElement !== el.splitCashInput) {
+          el.splitCashInput.value = state.splitCash > 0 ? String(state.splitCash) : "";
+        }
+        if (document.activeElement !== el.splitUpiInput) {
+          el.splitUpiInput.value = grandTotal > 0 ? String(state.splitUpi) : "";
+        }
+      }
+    }
+
+    const showChangeCalc =
+      state.cart.length > 0 &&
+      grandTotal > 0 &&
+      (state.paymentMode === "Cash" || state.paymentMode === "Cash+UPI");
+
+    if (el.cashChangeBox) {
+      el.cashChangeBox.classList.toggle("hidden", !showChangeCalc);
+      if (showChangeCalc) {
+        const cashDue = isSplitMode ? Math.min(grandTotal, Number(state.splitCash) || 0) : grandTotal;
+        if (document.activeElement !== el.cashGivenInput) {
+          el.cashGivenInput.value = state.cashGiven > 0 ? String(state.cashGiven) : "";
+        }
+        if (state.cashGiven > 0 && cashDue > 0) {
+          const diff = state.cashGiven - cashDue;
+          el.cashChangeResult.classList.remove("hidden", "return", "short", "exact");
+          if (diff > 0) {
+            el.cashChangeResult.classList.add("return");
+            el.cashChangeResult.innerHTML = `<span>💵 Return to Customer</span><strong>${formatCurrency(diff)}</strong>`;
+          } else if (diff === 0) {
+            el.cashChangeResult.classList.add("exact");
+            el.cashChangeResult.innerHTML = `<span>✅ Exact Cash Received</span><strong>${formatCurrency(0)}</strong>`;
+          } else {
+            el.cashChangeResult.classList.add("short");
+            el.cashChangeResult.innerHTML = `<span>⚠️ Still Pending Cash</span><strong>${formatCurrency(Math.abs(diff))}</strong>`;
+          }
+        } else {
+          el.cashChangeResult.classList.add("hidden");
+        }
+      }
+    }
+  }
+
+  function getOrderCashUpiAmounts(ord) {
+    if (!ord) return { cash: 0, upi: 0 };
+    if (ord.paymentMode === "Cash") return { cash: Number(ord.total) || 0, upi: 0 };
+    if (ord.paymentMode === "UPI") return { cash: 0, upi: Number(ord.total) || 0 };
+    if (ord.paymentMode === "Cash+UPI") {
+      if (Number.isFinite(Number(ord.cashAmount)) && Number.isFinite(Number(ord.upiAmount))) {
+        return { cash: Number(ord.cashAmount) || 0, upi: Number(ord.upiAmount) || 0 };
+      }
+      const m = String(ord.billText || "").match(/Cash\s+Rs\.?\s*(\d+)\s*\+\s*UPI\s+Rs\.?\s*(\d+)/i);
+      if (m) return { cash: Number(m[1]) || 0, upi: Number(m[2]) || 0 };
+      return { cash: Number(ord.total) || 0, upi: 0 };
+    }
+    return { cash: 0, upi: 0 };
+  }
+
+  function formatPaymentDisplay(ord) {
+    if (!ord) return "";
+    if (ord.paymentMode === "Cash+UPI") {
+      const split = getOrderCashUpiAmounts(ord);
+      return `Cash+UPI (${formatCurrency(split.cash)} + ${formatCurrency(split.upi)})`;
+    }
+    return ord.paymentMode;
+  }
+
   // --- Order Building & Saving ---
   function buildBillData(timestampDate = new Date(), existingOrder = null) {
     const { totalQty, subtotal, discount, grandTotal } = calculateTotals();
@@ -1372,6 +1467,17 @@
     let takenAt = null;
     if (takenNow) {
       takenAt = existingOrder && existingOrder.takenAt ? existingOrder.takenAt : ts;
+    }
+
+    let cashAmount = 0;
+    let upiAmount = 0;
+    if (state.paymentMode === "Cash") {
+      cashAmount = grandTotal;
+    } else if (state.paymentMode === "UPI") {
+      upiAmount = grandTotal;
+    } else if (state.paymentMode === "Cash+UPI") {
+      cashAmount = Math.max(0, Math.min(grandTotal, Number(state.splitCash) || 0));
+      upiAmount = Math.max(0, grandTotal - cashAmount);
     }
 
     return {
@@ -1387,6 +1493,8 @@
       customerName: el.customerNameInput.value.trim(),
       customerPhone: el.customerPhoneInput.value.trim(),
       paymentMode: state.paymentMode,
+      cashAmount,
+      upiAmount,
       notes: el.orderNotesInput.value.trim(),
       takenByCustomer: takenNow,
       takenAt,
@@ -1433,7 +1541,12 @@
     lines.push(`Subtotal: Rs.${bill.subtotal}`);
     if (bill.discount > 0) lines.push(`Discount: -Rs.${bill.discount}`);
     lines.push(`GRAND TOTAL: Rs.${bill.total}`);
-    lines.push(`Payment Mode: ${bill.paymentMode}`);
+    if (bill.paymentMode === "Cash+UPI") {
+      const split = getOrderCashUpiAmounts(bill);
+      lines.push(`Payment Mode: Cash+UPI (Cash Rs.${split.cash} + UPI Rs.${split.upi})`);
+    } else {
+      lines.push(`Payment Mode: ${bill.paymentMode}`);
+    }
     if (bill.notes) lines.push(`Note: ${bill.notes}`);
     lines.push(`==============================`);
     return lines.join("\n");
@@ -1441,6 +1554,17 @@
 
   async function saveCurrentOrder() {
     if (state.isSavingOrder || state.cart.length === 0) return;
+
+    if (state.paymentMode === "Cash+UPI") {
+      const { grandTotal } = calculateTotals();
+      const splitCash = Math.max(0, Math.min(grandTotal, Number(state.splitCash) || 0));
+      if (grandTotal > 0 && splitCash <= 0 && el.splitCashInput && el.splitCashInput.value.trim() === "") {
+        showToast("Enter Cash ₹ amount (UPI auto-calculates)");
+        el.splitCashInput.focus();
+        return;
+      }
+    }
+
     state.isSavingOrder = true;
     el.saveOrderBtn.disabled = true;
     el.previewSaveOrderBtn.disabled = true;
@@ -1524,7 +1648,11 @@
       key: item.key || `${item.itemId}__${item.variantLabel || ""}__${item.unitPrice}`
     }));
     state.orderType = order.orderType || "Dine-In";
-    state.paymentMode = order.paymentMode || "Cash";
+    state.paymentMode = order.paymentMode && order.paymentMode !== "Card" ? order.paymentMode : "Cash";
+    const split = getOrderCashUpiAmounts(order);
+    state.splitCash = order.paymentMode === "Cash+UPI" ? split.cash : 0;
+    state.splitUpi = order.paymentMode === "Cash+UPI" ? split.upi : 0;
+    state.cashGiven = 0;
     state.discount = Number(order.discount) || 0;
 
     el.discountInput.value = String(state.discount);
@@ -1552,6 +1680,12 @@
     state.editingOrderNumber = null;
     state.cart = [];
     state.discount = 0;
+    state.splitCash = 0;
+    state.splitUpi = 0;
+    state.cashGiven = 0;
+    if (el.splitCashInput) el.splitCashInput.value = "";
+    if (el.splitUpiInput) el.splitUpiInput.value = "";
+    if (el.cashGivenInput) el.cashGivenInput.value = "";
     el.discountInput.value = "0";
     el.customerNameInput.value = "";
     el.customerPhoneInput.value = "";
@@ -1644,11 +1778,24 @@
     );
   }
 
-  async function markOrderAsPaid(orderId, orderNumber, method) {
+  async function markOrderAsPaid(orderId, orderNumber, method, splitAmounts = null) {
     const order = findOrderEverywhere(orderId, orderNumber);
     if (!order) return;
 
     order.paymentMode = method;
+    if (method === "Cash+UPI" && splitAmounts) {
+      order.cashAmount = Math.max(0, Number(splitAmounts.cash) || 0);
+      order.upiAmount = Math.max(0, Number(splitAmounts.upi) || 0);
+    } else if (method === "Cash") {
+      order.cashAmount = order.total || 0;
+      order.upiAmount = 0;
+    } else if (method === "UPI") {
+      order.cashAmount = 0;
+      order.upiAmount = order.total || 0;
+    } else {
+      order.cashAmount = 0;
+      order.upiAmount = 0;
+    }
     order.editedAt = formatTimestamp(new Date());
     order.billText = formatBillText(order);
     syncOrderUpdateAcrossViews(order);
@@ -1659,7 +1806,7 @@
       showToast(`DB sync failed: ${err.message}`)
     );
 
-    showToast(`💰 #${order.orderNumber} marked Paid via ${method}!`);
+    showToast(`💰 #${order.orderNumber} marked Paid via ${formatPaymentDisplay(order)}!`);
   }
 
   function toggleOrderTaken(orderId, orderNumber) {
@@ -1820,7 +1967,7 @@
       : isUnpaid
       ? `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`
       : `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.78rem;padding:4px 10px;">💳 ${escapeHtml(
-          ord.paymentMode
+          formatPaymentDisplay(ord)
         )}</span>`;
 
     const rowsHtml = (ord.items || [])
@@ -1939,7 +2086,7 @@
       paymentBadge = `<span class="pay-badge-unpaid">💸 Unpaid (Pay Later)</span>`;
     } else {
       paymentBadge = `<span class="card-cat-tag" style="margin-bottom:0;font-size:0.74rem;padding:3px 9px;">${escapeHtml(
-        ord.paymentMode
+        formatPaymentDisplay(ord)
       )}</span>`;
     }
 
@@ -1949,7 +2096,13 @@
             <span class="collect-pay-label">Payment received?</span>
             <button type="button" class="btn btn-collect-pay" data-pay="Cash">💵 Paid Cash</button>
             <button type="button" class="btn btn-collect-pay" data-pay="UPI">📱 Paid UPI</button>
-            <button type="button" class="btn btn-collect-pay" data-pay="Card">💳 Paid Card</button>
+            <button type="button" class="btn btn-collect-pay" data-pay-split-toggle>🔀 Cash+UPI</button>
+            <div class="collect-split-inline hidden">
+              <span style="font-size:0.74rem;font-weight:700;color:#9f1239;">Cash ₹</span>
+              <input type="number" min="0" max="${ord.total}" step="1" data-split-cash-inline placeholder="0" />
+              <span style="font-size:0.74rem;font-weight:700;color:#1e3a8a;" data-split-upi-inline>UPI: ${formatCurrency(ord.total)}</span>
+              <button type="button" class="btn btn-collect-pay" data-split-confirm>✅ Confirm Split</button>
+            </div>
           </div>`
         : "";
 
@@ -2010,6 +2163,28 @@
       });
     });
 
+    const splitToggleBtn = card.querySelector("[data-pay-split-toggle]");
+    if (splitToggleBtn) {
+      const splitBox = card.querySelector(".collect-split-inline");
+      const cashInp = card.querySelector("[data-split-cash-inline]");
+      const upiLabel = card.querySelector("[data-split-upi-inline]");
+      const confirmSplitBtn = card.querySelector("[data-split-confirm]");
+      splitToggleBtn.addEventListener("click", () => {
+        splitBox.classList.toggle("hidden");
+        if (!splitBox.classList.contains("hidden")) cashInp.focus();
+      });
+      cashInp.addEventListener("input", () => {
+        const c = Math.max(0, Math.min(ord.total, Number(cashInp.value) || 0));
+        const u = Math.max(0, ord.total - c);
+        upiLabel.textContent = `UPI: ${formatCurrency(u)}`;
+      });
+      confirmSplitBtn.addEventListener("click", () => {
+        const c = Math.max(0, Math.min(ord.total, Number(cashInp.value) || 0));
+        const u = Math.max(0, ord.total - c);
+        markOrderAsPaid(ord.id, ord.orderNumber, "Cash+UPI", { cash: c, upi: u });
+      });
+    }
+
     const toggleTakenBtn = card.querySelector("[data-toggle-taken]");
     if (toggleTakenBtn) {
       toggleTakenBtn.addEventListener("click", () => {
@@ -2059,12 +2234,8 @@
     const todayTotal = activeTodayOrders.reduce((s, o) => s + (o.total || 0), 0);
     const waitingCount = activeTodayOrders.filter((o) => !o.takenByCustomer).length;
     const takenCount = activeTodayOrders.filter((o) => o.takenByCustomer).length;
-    const cashTotal = activeTodayOrders
-      .filter((o) => o.paymentMode === "Cash")
-      .reduce((s, o) => s + (o.total || 0), 0);
-    const upiTotal = activeTodayOrders
-      .filter((o) => o.paymentMode === "UPI")
-      .reduce((s, o) => s + (o.total || 0), 0);
+    const cashTotal = activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).cash, 0);
+    const upiTotal = activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).upi, 0);
     const unpaidOrders = activeTodayOrders.filter((o) => o.paymentMode === "Pending");
     const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
@@ -2122,8 +2293,8 @@
       if (state.historyFilter === "waiting") return !o.takenByCustomer;
       if (state.historyFilter === "taken") return Boolean(o.takenByCustomer);
       if (state.historyFilter === "unpaid") return o.paymentMode === "Pending";
-      if (state.historyFilter === "cash") return o.paymentMode === "Cash";
-      if (state.historyFilter === "upi") return o.paymentMode === "UPI";
+      if (state.historyFilter === "cash") return o.paymentMode === "Cash" || (o.paymentMode === "Cash+UPI" && getOrderCashUpiAmounts(o).cash > 0);
+      if (state.historyFilter === "upi") return o.paymentMode === "UPI" || (o.paymentMode === "Cash+UPI" && getOrderCashUpiAmounts(o).upi > 0);
       return true;
     });
 
@@ -2376,7 +2547,7 @@
 
       lines.push(`${idx + 1}. Bill #${ord.orderNumber} | ${ord.timestampText}`);
       lines.push(`   Type: ${ord.orderType}${ord.customerName ? ` | Customer: ${ord.customerName}` : ""}`);
-      lines.push(`   Status: ${pickupText} | Payment: ${ord.paymentMode} | Total: Rs.${ord.total}`);
+      lines.push(`   Status: ${pickupText} | Payment: ${formatPaymentDisplay(ord)} | Total: Rs.${ord.total}`);
       lines.push(`   Items: ${itemsText}`);
       if (ord.notes) lines.push(`   Note: ${ord.notes}`);
       lines.push("");
@@ -2517,7 +2688,7 @@
         o.customerPhone || "",
         o.takenByCustomer ? "Taken by Customer" : "Waiting",
         o.takenAt || "",
-        o.paymentMode,
+        formatPaymentDisplay(o),
         itemsSummary,
         o.subtotal,
         o.discount || 0,
@@ -2720,7 +2891,62 @@
         document.querySelectorAll("[data-payment]").forEach((b) =>
           b.classList.toggle("active", b === btn)
         );
+        if (state.paymentMode !== "Cash" && state.paymentMode !== "Cash+UPI") {
+          state.cashGiven = 0;
+        }
+        renderPaymentHelpersUI();
         saveDraftCart();
+        if (state.paymentMode === "Cash+UPI" && el.splitCashInput && state.cart.length > 0) {
+          setTimeout(() => el.splitCashInput.focus(), 20);
+        }
+      });
+    });
+
+    if (el.splitCashInput) {
+      el.splitCashInput.addEventListener("input", () => {
+        const { grandTotal } = calculateTotals();
+        const val = Math.max(0, Math.min(grandTotal, Number(el.splitCashInput.value) || 0));
+        state.splitCash = val;
+        state.splitUpi = Math.max(0, grandTotal - val);
+        el.splitUpiInput.value = grandTotal > 0 ? String(state.splitUpi) : "";
+        renderPaymentHelpersUI(grandTotal);
+        saveDraftCart();
+      });
+    }
+
+    if (el.splitUpiInput) {
+      el.splitUpiInput.addEventListener("input", () => {
+        const { grandTotal } = calculateTotals();
+        const val = Math.max(0, Math.min(grandTotal, Number(el.splitUpiInput.value) || 0));
+        state.splitUpi = val;
+        state.splitCash = Math.max(0, grandTotal - val);
+        el.splitCashInput.value = grandTotal > 0 ? String(state.splitCash) : "";
+        renderPaymentHelpersUI(grandTotal);
+        saveDraftCart();
+      });
+    }
+
+    if (el.cashGivenInput) {
+      el.cashGivenInput.addEventListener("input", () => {
+        state.cashGiven = Math.max(0, Number(el.cashGivenInput.value) || 0);
+        renderPaymentHelpersUI();
+      });
+    }
+
+    document.querySelectorAll("[data-note]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.cashGiven = Number(btn.dataset.note) || 0;
+        el.cashGivenInput.value = String(state.cashGiven);
+        renderPaymentHelpersUI();
+      });
+    });
+
+    document.querySelectorAll("[data-note-add]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const addVal = Number(btn.dataset.noteAdd) || 0;
+        state.cashGiven = Math.max(0, (Number(state.cashGiven) || 0) + addVal);
+        el.cashGivenInput.value = String(state.cashGiven);
+        renderPaymentHelpersUI();
       });
     });
 

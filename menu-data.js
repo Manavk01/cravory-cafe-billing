@@ -124,48 +124,12 @@ window.DEFAULT_MENU_ITEMS = [
   { id: "sw-4", category: "sandwich", name: "Paneer Makhani Grill", price: 170 },
 
   // WRAPS
-  {
-    id: "wr-1",
-    category: "wraps",
-    name: "Veggie Wrap",
-    price: 140,
-    allowQuickBase: true,
-    variantTitle: "Choose Your Tortilla Wrap",
-    variants: [
-      { name: "Classic Tortilla", price: 0 },
-      { name: "Spinach Wrap", price: 40 },
-      { name: "Multigrain Wrap", price: 40 },
-      { name: "Beetroot Wrap", price: 40 }
-    ]
-  },
-  {
-    id: "wr-2",
-    category: "wraps",
-    name: "Aloo Wrap",
-    price: 170,
-    allowQuickBase: true,
-    variantTitle: "Choose Your Tortilla Wrap",
-    variants: [
-      { name: "Classic Tortilla", price: 0 },
-      { name: "Spinach Wrap", price: 40 },
-      { name: "Multigrain Wrap", price: 40 },
-      { name: "Beetroot Wrap", price: 40 }
-    ]
-  },
-  {
-    id: "wr-3",
-    category: "wraps",
-    name: "Paneer Wrap",
-    price: 190,
-    allowQuickBase: true,
-    variantTitle: "Choose Your Tortilla Wrap",
-    variants: [
-      { name: "Classic Tortilla", price: 0 },
-      { name: "Spinach Wrap", price: 40 },
-      { name: "Multigrain Wrap", price: 40 },
-      { name: "Beetroot Wrap", price: 40 }
-    ]
-  },
+  { id: "wr-1", category: "wraps", name: "Veggie Wrap", price: 140 },
+  { id: "wr-2", category: "wraps", name: "Aloo Wrap", price: 170 },
+  { id: "wr-3", category: "wraps", name: "Paneer Wrap", price: 190 },
+  { id: "wr-4", category: "wraps", name: "Spinach Wrap", price: 40, isAddonItem: true },
+  { id: "wr-5", category: "wraps", name: "Multigrain Wrap", price: 40, isAddonItem: true },
+  { id: "wr-6", category: "wraps", name: "Beetroot Wrap", price: 40, isAddonItem: true },
 
   // PIZZA
   { id: "pz-1", category: "pizza", name: "Cheese Pizza", price: 100 },
