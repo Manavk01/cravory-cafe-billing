@@ -6,6 +6,7 @@
     LEGACY_SETTINGS: "cravory_settings_v1",
     MENU_OVERRIDES: "cravory_menu_overrides_v1",
     ORDERS: "cravory_orders_v1",
+    HELD_ORDERS: "cravory_held_orders_v1",
     SEQ: "cravory_order_seq_v1",
     DRAFT_CART: "cravory_draft_cart_v1",
     OFFLINE_QUEUE: "cravory_offline_queue_v1",
@@ -35,8 +36,10 @@
     cashGiven: 0,
     discount: 0,
     orders: loadOrders(),
+    heldOrders: loadHeldOrders(),
     orderSeq: loadOrderSeq(),
     historyFilter: "all",
+    revealedStats: { sales: false, cash: false, upi: false },
     editingOrderId: null,
     editingOrderNumber: null,
     isSavingOrder: false,
@@ -75,6 +78,13 @@
     activeCategoryTitle: document.getElementById("activeCategoryTitle"),
     menuCountText: document.getElementById("menuCountText"),
     menuGrid: document.getElementById("menuGrid"),
+    categoryMenuModal: document.getElementById("categoryMenuModal"),
+    categoryModalTitle: document.getElementById("categoryModalTitle"),
+    categoryModalSub: document.getElementById("categoryModalSub"),
+    categoryModalSearch: document.getElementById("categoryModalSearch"),
+    categoryModalCartStrip: document.getElementById("categoryModalCartStrip"),
+    categoryModalGrid: document.getElementById("categoryModalGrid"),
+    categoryModalCartSummary: document.getElementById("categoryModalCartSummary"),
     cartItemsContainer: document.getElementById("cartItemsContainer"),
     orderNumberDisplay: document.getElementById("orderNumberDisplay"),
     editingBanner: document.getElementById("editingBanner"),
@@ -86,6 +96,7 @@
     orderNotesInput: document.getElementById("orderNotesInput"),
     markTakenOnSaveCheckbox: document.getElementById("markTakenOnSaveCheckbox"),
     discountLine: document.getElementById("discountLine"),
+    discountPercentLabel: document.getElementById("discountPercentLabel"),
     discountAmountDisplay: document.getElementById("discountAmountDisplay"),
     grandTotalDisplay: document.getElementById("grandTotalDisplay"),
     splitPayBox: document.getElementById("splitPayBox"),
@@ -97,7 +108,11 @@
     saveOrderBtn: document.getElementById("saveOrderBtn"),
     previewBillBtn: document.getElementById("previewBillBtn"),
     copyBillBtn: document.getElementById("copyBillBtn"),
+    holdOrderBtn: document.getElementById("holdOrderBtn"),
     clearCartBtn: document.getElementById("clearCartBtn"),
+    heldOrdersSection: document.getElementById("heldOrdersSection"),
+    heldOrdersCount: document.getElementById("heldOrdersCount"),
+    heldOrdersList: document.getElementById("heldOrdersList"),
     mobileCartBar: document.getElementById("mobileCartBar"),
     mobileQty: document.getElementById("mobileQty"),
     mobileTotal: document.getElementById("mobileTotal"),
@@ -208,6 +223,7 @@
     renderCategories();
     renderMenu();
     renderCart();
+    renderHeldOrders();
     updateHistoryBadge();
     bindEvents();
     registerOfflineWorker();
@@ -960,22 +976,43 @@
   }
 
   // --- Rendering Categories & Menu ---
+  function getCategoryCartQty(catId) {
+    if (catId === "all") {
+      return state.cart.reduce((sum, c) => sum + c.qty, 0);
+    }
+    return state.cart.reduce((sum, c) => {
+      const item = state.menu.find((m) => m.id === c.itemId);
+      return item && item.category === catId ? sum + c.qty : sum;
+    }, 0);
+  }
+
   function renderCategories() {
     el.categoryBar.innerHTML = "";
     window.CRAVORY_CATEGORIES.forEach((cat) => {
+      const itemCount =
+        cat.id === "all"
+          ? state.menu.length
+          : state.menu.filter((i) => i.category === cat.id).length;
+      const cartQty = getCategoryCartQty(cat.id);
+
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `cat-pill${state.activeCategory === cat.id ? " active" : ""}`;
-      btn.innerHTML = `<span>${cat.icon}</span><span>${cat.name}</span>`;
+      btn.className = `cat-pill${cat.id === "all" ? " is-all-tile" : ""}${cartQty > 0 ? " has-cart" : ""}`;
+      btn.innerHTML = `
+        <div class="cat-tile-top">
+          <span class="cat-tile-icon">${cat.icon}</span>
+          ${cartQty > 0 ? `<span class="cat-tile-badge">${cartQty}</span>` : ""}
+        </div>
+        <div class="cat-tile-name">${escapeHtml(cat.name)}</div>
+        <div class="cat-tile-count">${itemCount} item${itemCount === 1 ? "" : "s"}</div>
+      `;
       btn.addEventListener("click", () => {
-        state.activeCategory = cat.id;
         if (state.searchQuery) {
           state.searchQuery = "";
           el.searchInput.value = "";
           el.clearSearchBtn.classList.add("hidden");
         }
-        renderCategories();
-        renderMenu();
+        openCategoryModal(cat.id);
       });
       el.categoryBar.appendChild(btn);
     });
@@ -986,10 +1023,10 @@
     return found ? found.name : catId;
   }
 
-  function getFilteredMenu() {
-    const q = state.searchQuery.trim().toLowerCase();
+  function getFilteredMenu(catId = state.activeCategory, queryText = state.searchQuery) {
+    const q = String(queryText || "").trim().toLowerCase();
     return state.menu.filter((item) => {
-      const catMatch = state.activeCategory === "all" || item.category === state.activeCategory;
+      const catMatch = catId === "all" || item.category === catId;
       if (!catMatch) return false;
       if (!q) return true;
       return (
@@ -1003,6 +1040,21 @@
     return state.cart
       .filter((c) => c.itemId === itemId)
       .reduce((sum, c) => sum + c.qty, 0);
+  }
+
+  function getOptionCartQty(itemId, variantLabel, unitPrice) {
+    const key = `${itemId}__${variantLabel}__${Number(unitPrice)}`;
+    const found = state.cart.find((c) => c.key === key);
+    return found ? found.qty : 0;
+  }
+
+  function renderOptionButtonHtml(label, priceText, qty, dataAttrs, extraClass = "") {
+    return `
+      <button type="button" class="add-pill ${extraClass}${qty > 0 ? " is-selected" : ""}" ${dataAttrs}>
+        <span class="size-lbl">${label}</span>
+        <span>${priceText}</span>
+      </button>
+    `;
   }
 
   function buildMenuCardElement(item) {
@@ -1019,22 +1071,34 @@
 
     let actionsHtml = "";
     if (item.sizes) {
-      actionsHtml = `
-        <button type="button" class="add-pill primary-fill" data-action="add-size" data-size="Regular">
-          <span class="size-lbl">Reg</span>
-          <span>${formatCurrency(item.sizes.Regular)}</span>
-        </button>
-        <button type="button" class="add-pill primary-fill" data-action="add-size" data-size="Large">
-          <span class="size-lbl">Lrg</span>
-          <span>${formatCurrency(item.sizes.Large)}</span>
-        </button>
-      `;
+      const regQty = getOptionCartQty(item.id, "Regular", item.sizes.Regular);
+      const lrgQty = getOptionCartQty(item.id, "Large", item.sizes.Large);
+      actionsHtml =
+        renderOptionButtonHtml(
+          "Reg",
+          formatCurrency(item.sizes.Regular),
+          regQty,
+          `data-action="add-size" data-size="Regular"`,
+          "primary-fill"
+        ) +
+        renderOptionButtonHtml(
+          "Lrg",
+          formatCurrency(item.sizes.Large),
+          lrgQty,
+          `data-action="add-size" data-size="Large"`,
+          "primary-fill"
+        );
     } else if (item.variants && item.allowQuickBase) {
-      actionsHtml = `
-        <button type="button" class="add-pill primary-fill" data-action="add-plain">
-          <span>Classic</span>
-          <span>${formatCurrency(item.price)}</span>
-        </button>
+      const plainQty = getOptionCartQty(item.id, "", item.price);
+      actionsHtml =
+        renderOptionButtonHtml(
+          "Classic",
+          formatCurrency(item.price),
+          plainQty,
+          `data-action="add-plain"`,
+          "primary-fill"
+        ) +
+        `
         <button type="button" class="add-pill" data-action="open-modal">
           <span class="size-lbl">Tortilla</span>
           <span>+₹40</span>
@@ -1053,30 +1117,41 @@
         .replace("Add Cheese Slice", "+Cheese")
         .replace("Add ", "+")
         .replace("Extra Dip", "+Dip");
-      actionsHtml = `
-        <button type="button" class="add-pill primary-fill" data-action="add-plain">
-          <span>Add</span>
-          <span>${formatCurrency(item.price)}</span>
-        </button>
-        <button type="button" class="add-pill" data-action="add-with-addon" title="${escapeHtml(addon.name)}">
-          <span class="size-lbl">${escapeHtml(shortAddon)}</span>
-          <span>${formatCurrency(item.price + addon.price)}</span>
-        </button>
-      `;
+      const plainQty = getOptionCartQty(item.id, "", item.price);
+      const addonQty = getOptionCartQty(item.id, addon.name, item.price + addon.price);
+      actionsHtml =
+        renderOptionButtonHtml(
+          "Add",
+          formatCurrency(item.price),
+          plainQty,
+          `data-action="add-plain"`,
+          "primary-fill"
+        ) +
+        renderOptionButtonHtml(
+          escapeHtml(shortAddon),
+          formatCurrency(item.price + addon.price),
+          addonQty,
+          `data-action="add-with-addon" title="${escapeHtml(addon.name)}"`,
+          ""
+        );
     } else if (item.isAddonItem) {
-      actionsHtml = `
-        <button type="button" class="add-pill" data-action="add-plain">
-          <span>+ Add Wrap</span>
-          <span>+${formatCurrency(item.price)}</span>
-        </button>
-      `;
+      const plainQty = getOptionCartQty(item.id, "", item.price);
+      actionsHtml = renderOptionButtonHtml(
+        "+ Add Wrap",
+        `+${formatCurrency(item.price)}`,
+        plainQty,
+        `data-action="add-plain"`,
+        ""
+      );
     } else {
-      actionsHtml = `
-        <button type="button" class="add-pill primary-fill" data-action="add-plain">
-          <span>+ Add to Bill</span>
-          <span>${formatCurrency(item.price)}</span>
-        </button>
-      `;
+      const plainQty = getOptionCartQty(item.id, "", item.price);
+      actionsHtml = renderOptionButtonHtml(
+        "+ Add to Bill",
+        formatCurrency(item.price),
+        plainQty,
+        `data-action="add-plain"`,
+        "primary-fill"
+      );
     }
 
     card.innerHTML = `
@@ -1094,6 +1169,18 @@
     card.querySelectorAll("button[data-action]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const action = btn.dataset.action;
+        if (action === "dec-option") {
+          if (btn.dataset.size) {
+            const size = btn.dataset.size;
+            updateCartQty(`${item.id}__${size}__${Number(item.sizes[size])}`, -1);
+          } else if (btn.hasAttribute("title") && item.addons && item.addons.length > 0) {
+            const addon = item.addons[0];
+            updateCartQty(`${item.id}__${addon.name}__${Number(item.price + addon.price)}`, -1);
+          } else {
+            updateCartQty(`${item.id}____${Number(item.price)}`, -1);
+          }
+          return;
+        }
         if (action === "add-plain") {
           addToCart({
             itemId: item.id,
@@ -1126,16 +1213,9 @@
     return card;
   }
 
-  function renderMenu() {
-    const items = getFilteredMenu();
-    const catTitle = getCategoryName(state.activeCategory);
-    el.activeCategoryTitle.textContent = state.searchQuery.trim()
-      ? `Search: "${state.searchQuery.trim()}"`
-      : catTitle;
-    el.menuCountText.textContent = `Showing ${items.length} item${items.length === 1 ? "" : "s"}`;
-
+  function renderItemsIntoGrid(targetGrid, items, groupedAll) {
     if (items.length === 0) {
-      el.menuGrid.innerHTML = `
+      targetGrid.innerHTML = `
         <div class="empty-menu">
           <p><strong>No matching menu items found.</strong></p>
           <p style="margin-top:6px;font-size:0.85rem;">Try another search word or click "+ Custom Item" to add a special item.</p>
@@ -1144,11 +1224,10 @@
       return;
     }
 
-    el.menuGrid.innerHTML = "";
+    targetGrid.innerHTML = "";
     const frag = document.createDocumentFragment();
 
-    if (state.activeCategory === "all") {
-      // Group items by category order with section headings
+    if (groupedAll) {
       window.CRAVORY_CATEGORIES.forEach((cat) => {
         if (cat.id === "all") return;
         const catItems = items.filter((i) => i.category === cat.id);
@@ -1175,7 +1254,76 @@
       });
     }
 
-    el.menuGrid.appendChild(frag);
+    targetGrid.appendChild(frag);
+  }
+
+  function updateCategoryModalCartSummary() {
+    if (!el.categoryModalCartSummary) return;
+    const { totalQty, grandTotal } = calculateTotals();
+    el.categoryModalCartSummary.textContent = `Current Bill: ${totalQty} item${totalQty === 1 ? "" : "s"} • ${formatCurrency(grandTotal)}`;
+
+    if (el.categoryModalCartStrip) {
+      if (state.cart.length === 0) {
+        el.categoryModalCartStrip.classList.add("hidden");
+        el.categoryModalCartStrip.innerHTML = "";
+      } else {
+        el.categoryModalCartStrip.classList.remove("hidden");
+        el.categoryModalCartStrip.innerHTML = "";
+        state.cart.forEach((c) => {
+          const chip = document.createElement("div");
+          chip.className = "modal-cart-chip";
+          chip.innerHTML = `
+            <span>${escapeHtml(c.name)}${c.variantLabel ? ` (${escapeHtml(c.variantLabel)})` : ""}</span>
+            <button type="button" class="modal-chip-step dec" aria-label="Decrease">−</button>
+            <span>${c.qty}</span>
+            <button type="button" class="modal-chip-step" aria-label="Increase">+</button>
+          `;
+          const [decBtn, incBtn] = chip.querySelectorAll("button");
+          decBtn.addEventListener("click", () => updateCartQty(c.key, -1));
+          incBtn.addEventListener("click", () => updateCartQty(c.key, 1));
+          el.categoryModalCartStrip.appendChild(chip);
+        });
+      }
+    }
+  }
+
+  function renderCategoryModalGrid() {
+    if (!el.categoryMenuModal || el.categoryMenuModal.classList.contains("hidden")) return;
+    const cat = window.CRAVORY_CATEGORIES.find((c) => c.id === state.activeCategory);
+    const modalQuery = el.categoryModalSearch ? el.categoryModalSearch.value : "";
+    const items = getFilteredMenu(state.activeCategory, modalQuery);
+    el.categoryModalTitle.textContent = cat ? `${cat.icon} ${cat.name}` : "All Items";
+    el.categoryModalSub.textContent = `Showing ${items.length} item${items.length === 1 ? "" : "s"} • Tap items to add to bill`;
+    renderItemsIntoGrid(el.categoryModalGrid, items, state.activeCategory === "all");
+    updateCategoryModalCartSummary();
+  }
+
+  function openCategoryModal(catId) {
+    state.activeCategory = catId || "all";
+    if (el.categoryModalSearch) el.categoryModalSearch.value = "";
+    el.categoryMenuModal.classList.remove("hidden");
+    renderCategoryModalGrid();
+  }
+
+  function renderMenu() {
+    const q = state.searchQuery.trim();
+    renderCategories();
+
+    if (q) {
+      const items = getFilteredMenu("all", q);
+      el.activeCategoryTitle.textContent = `Search: "${q}"`;
+      el.menuCountText.textContent = `Showing ${items.length} matching item${items.length === 1 ? "" : "s"}`;
+      el.categoryBar.classList.add("hidden");
+      el.menuGrid.classList.remove("hidden");
+      renderItemsIntoGrid(el.menuGrid, items, false);
+    } else {
+      el.categoryBar.classList.remove("hidden");
+      el.menuGrid.classList.add("hidden");
+      el.activeCategoryTitle.textContent = "Menu Categories";
+      el.menuCountText.textContent = `${window.CRAVORY_CATEGORIES.length - 1} categories • ${state.menu.length} items`;
+    }
+
+    renderCategoryModalGrid();
   }
 
   // --- Cart Logic ---
@@ -1219,9 +1367,10 @@
   function calculateTotals() {
     const totalQty = state.cart.reduce((sum, item) => sum + item.qty, 0);
     const subtotal = state.cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
-    const discount = Math.min(subtotal, Math.max(0, Number(state.discount) || 0));
+    const discountPercent = Math.min(100, Math.max(0, Number(state.discount) || 0));
+    const discount = Math.round((subtotal * discountPercent) / 100);
     const grandTotal = Math.max(0, subtotal - discount);
-    return { totalQty, subtotal, discount, grandTotal };
+    return { totalQty, subtotal, discount, discountPercent, grandTotal };
   }
 
   function renderCart() {
@@ -1237,7 +1386,7 @@
       el.saveOrderBtn.innerHTML = `<span>✅</span><span>Save Order to History</span>`;
       el.previewSaveOrderBtn.textContent = `✅ Save Order`;
     }
-    const { totalQty, subtotal, discount, grandTotal } = calculateTotals();
+    const { totalQty, subtotal, discount, discountPercent, grandTotal } = calculateTotals();
 
     if (state.cart.length === 0) {
       el.cartItemsContainer.innerHTML = `
@@ -1276,8 +1425,11 @@
       });
     }
 
-    if (discount > 0) {
+    if (discount > 0 || discountPercent > 0) {
       el.discountLine.classList.remove("hidden");
+      if (el.discountPercentLabel) {
+        el.discountPercentLabel.textContent = discountPercent > 0 ? `(${discountPercent}%)` : "";
+      }
       el.discountAmountDisplay.textContent = `-${formatCurrency(discount)}`;
     } else {
       el.discountLine.classList.add("hidden");
@@ -1287,6 +1439,9 @@
     renderPaymentHelpersUI(grandTotal);
 
     const hasItems = state.cart.length > 0;
+    if (el.holdOrderBtn) {
+      el.holdOrderBtn.disabled = !hasItems || Boolean(state.editingOrderNumber);
+    }
     el.saveOrderBtn.disabled = !hasItems;
     el.previewBillBtn.disabled = !hasItems;
     el.copyBillBtn.disabled = !hasItems;
@@ -1460,7 +1615,7 @@
 
   // --- Order Building & Saving ---
   function buildBillData(timestampDate = new Date(), existingOrder = null) {
-    const { totalQty, subtotal, discount, grandTotal } = calculateTotals();
+    const { totalQty, subtotal, discount, discountPercent, grandTotal } = calculateTotals();
     const takenNow = Boolean(el.markTakenOnSaveCheckbox.checked);
     const ts = formatTimestamp(timestampDate);
 
@@ -1502,6 +1657,7 @@
       totalQty,
       subtotal,
       discount,
+      discountPercent,
       total: grandTotal
     };
   }
@@ -1539,7 +1695,9 @@
 
     lines.push(`------------------------------`);
     lines.push(`Subtotal: Rs.${bill.subtotal}`);
-    if (bill.discount > 0) lines.push(`Discount: -Rs.${bill.discount}`);
+    if (bill.discount > 0) {
+      lines.push(`Discount${bill.discountPercent ? ` (${bill.discountPercent}%)` : ""}: -Rs.${bill.discount}`);
+    }
     lines.push(`GRAND TOTAL: Rs.${bill.total}`);
     if (bill.paymentMode === "Cash+UPI") {
       const split = getOrderCashUpiAmounts(bill);
@@ -1653,7 +1811,13 @@
     state.splitCash = order.paymentMode === "Cash+UPI" ? split.cash : 0;
     state.splitUpi = order.paymentMode === "Cash+UPI" ? split.upi : 0;
     state.cashGiven = 0;
-    state.discount = Number(order.discount) || 0;
+    const savedDiscRs = Number(order.discount) || 0;
+    const savedSub = Number(order.subtotal) || 0;
+    state.discount = Number.isFinite(Number(order.discountPercent))
+      ? Math.min(100, Math.max(0, Number(order.discountPercent)))
+      : savedSub > 0 && savedDiscRs > 0
+      ? Math.min(100, Math.round((savedDiscRs / savedSub) * 100))
+      : 0;
 
     el.discountInput.value = String(state.discount);
     el.customerNameInput.value = order.customerName || "";
@@ -1673,6 +1837,155 @@
     el.historyModal.classList.add("hidden");
     el.billPanel.classList.add("mobile-open");
     showToast(`✏️ Editing Order #${order.orderNumber} — make changes and click Update Order`);
+  }
+
+  // --- Held / Multi-Customer Orders ---
+  function loadHeldOrders() {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.HELD_ORDERS));
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveHeldOrders() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.HELD_ORDERS, JSON.stringify(state.heldOrders));
+    } catch (_) {}
+  }
+
+  function buildHeldSnapshotFromCurrent() {
+    const { totalQty, grandTotal } = calculateTotals();
+    const customerName = el.customerNameInput.value.trim();
+    const nextNum = state.heldOrders.length + 1;
+    const label = customerName || `Hold Order #${nextNum}`;
+    return {
+      heldId: `hold_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      heldAt: new Date().toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
+      }),
+      orderType: state.orderType,
+      customerName,
+      customerPhone: el.customerPhoneInput.value.trim(),
+      paymentMode: state.paymentMode,
+      splitCash: state.splitCash,
+      splitUpi: state.splitUpi,
+      discount: state.discount,
+      notes: el.orderNotesInput.value.trim(),
+      markTaken: Boolean(el.markTakenOnSaveCheckbox.checked),
+      cart: state.cart.map((c) => ({ ...c })),
+      totalQty,
+      total: grandTotal
+    };
+  }
+
+  function holdCurrentOrder() {
+    if (state.cart.length === 0 || state.editingOrderNumber) return;
+    const snapshot = buildHeldSnapshotFromCurrent();
+    state.heldOrders.push(snapshot);
+    saveHeldOrders();
+    resetCurrentOrder();
+    el.billPanel.classList.remove("mobile-open");
+    renderHeldOrders();
+    showToast(`⏸ ${snapshot.label} put on hold — ready for next customer!`);
+  }
+
+  function resumeHeldOrder(heldId) {
+    const idx = state.heldOrders.findIndex((h) => h.heldId === heldId);
+    if (idx === -1) return;
+
+    const target = state.heldOrders[idx];
+    state.heldOrders.splice(idx, 1);
+
+    // If counter currently has another active unfinished bill, auto-hold it instead of losing it
+    if (state.cart.length > 0 && !state.editingOrderNumber) {
+      state.heldOrders.push(buildHeldSnapshotFromCurrent());
+    }
+    saveHeldOrders();
+
+    state.editingOrderId = null;
+    state.editingOrderNumber = null;
+    state.cart = (target.cart || []).map((c) => ({ ...c }));
+    state.orderType = target.orderType || "Dine-In";
+    state.paymentMode =
+      target.paymentMode && target.paymentMode !== "Card" ? target.paymentMode : "Cash";
+    state.splitCash = Math.max(0, Number(target.splitCash) || 0);
+    state.splitUpi = Math.max(0, Number(target.splitUpi) || 0);
+    state.cashGiven = 0;
+    state.discount = Math.max(0, Number(target.discount) || 0);
+
+    el.discountInput.value = String(state.discount);
+    el.customerNameInput.value = target.customerName || "";
+    el.customerPhoneInput.value = target.customerPhone || "";
+    el.orderNotesInput.value = target.notes || "";
+    el.markTakenOnSaveCheckbox.checked = Boolean(target.markTaken);
+
+    document.querySelectorAll("[data-order-type]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.orderType === state.orderType)
+    );
+    document.querySelectorAll("[data-payment]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.payment === state.paymentMode)
+    );
+
+    renderCart();
+    renderMenu();
+    renderHeldOrders();
+    showToast(`▶ Resumed ${target.label} — add items or Save Order!`);
+  }
+
+  function discardHeldOrder(heldId) {
+    state.heldOrders = state.heldOrders.filter((h) => h.heldId !== heldId);
+    saveHeldOrders();
+    renderHeldOrders();
+    showToast("Removed held order");
+  }
+
+  function renderHeldOrders() {
+    if (!el.heldOrdersSection || !el.heldOrdersList) return;
+    const list = state.heldOrders || [];
+    if (list.length === 0) {
+      el.heldOrdersSection.classList.add("hidden");
+      el.heldOrdersList.innerHTML = "";
+      return;
+    }
+
+    el.heldOrdersSection.classList.remove("hidden");
+    el.heldOrdersCount.textContent = String(list.length);
+    el.heldOrdersList.innerHTML = "";
+
+    list.forEach((h) => {
+      const itemsSummary = (h.cart || [])
+        .map((i) => `${i.qty}× ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
+        .join(", ");
+
+      const card = document.createElement("div");
+      card.className = "held-order-card";
+      card.innerHTML = `
+        <div class="held-card-top">
+          <span class="held-card-title">${escapeHtml(h.label)} • ${escapeHtml(h.orderType)}</span>
+          <span class="held-card-amount">${formatCurrency(h.total)}</span>
+        </div>
+        <div class="held-card-items">${escapeHtml(itemsSummary)}</div>
+        <div class="held-card-actions">
+          <span class="held-card-time">🕒 ${escapeHtml(h.heldAt)}</span>
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="btn-discard-held" title="Delete held order">✕</button>
+            <button type="button" class="btn-resume-order">▶ Resume</button>
+          </div>
+        </div>
+      `;
+      card.querySelector(".btn-resume-order").addEventListener("click", () => {
+        resumeHeldOrder(h.heldId);
+      });
+      card.querySelector(".btn-discard-held").addEventListener("click", () => {
+        discardHeldOrder(h.heldId);
+      });
+      el.heldOrdersList.appendChild(card);
+    });
   }
 
   function resetCurrentOrder() {
@@ -1936,6 +2249,7 @@
   }
 
   function openHistoryModal() {
+    state.revealedStats = { sales: false, cash: false, upi: false };
     renderHistoryModalContent();
     el.historyModal.classList.remove("hidden");
     if (state.dbConnected) {
@@ -2226,6 +2540,34 @@
     return card;
   }
 
+  const EYE_OPEN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const EYE_OFF_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+  /** Render a summary stat card whose currency amount stays hidden until its eye icon is clicked. */
+  function renderRevealableStatCard({ label, amount, statKey, filterKey, isActive = false }) {
+    const isRevealed = Boolean(state.revealedStats[statKey]);
+    const displayValue = isRevealed ? formatCurrency(amount) : "₹••••";
+    const actionLabel = isRevealed ? `Hide ${label}` : `Show ${label}`;
+    return `
+      <div role="button" tabindex="0" class="stat-card${isActive ? " active" : ""}" data-history-filter="${filterKey}">
+        <div class="stat-label">${label}</div>
+        <div class="stat-value-row">
+          <div class="stat-value${isRevealed ? "" : " is-masked"}">${displayValue}</div>
+          <button
+            type="button"
+            class="stat-eye-btn${isRevealed ? " is-revealed" : ""}"
+            data-toggle-stat="${statKey}"
+            aria-label="${actionLabel}"
+            aria-pressed="${isRevealed}"
+            title="${isRevealed ? "Hide amount" : "Show amount"}"
+          >
+            ${isRevealed ? EYE_OFF_SVG : EYE_OPEN_SVG}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderHistoryModalContent() {
     const todayOrdersAll = state.orders.filter(isOrderToday);
     const activeTodayOrders = todayOrdersAll.filter((o) => o.paymentMode !== "Canceled");
@@ -2244,10 +2586,12 @@
         <div class="stat-label">Today's Orders</div>
         <div class="stat-value">${activeTodayOrders.length}</div>
       </button>
-      <button type="button" class="stat-card" data-history-filter="all">
-        <div class="stat-label">Today's Sales</div>
-        <div class="stat-value">${formatCurrency(todayTotal)}</div>
-      </button>
+      ${renderRevealableStatCard({
+        label: "Today's Sales",
+        amount: todayTotal,
+        statKey: "sales",
+        filterKey: "all"
+      })}
       <button type="button" class="stat-card stat-waiting${state.historyFilter === "waiting" ? " active" : ""}" data-history-filter="waiting">
         <div class="stat-label">⏳ Waiting</div>
         <div class="stat-value">${waitingCount}</div>
@@ -2264,14 +2608,20 @@
         <div class="stat-label">❌ Canceled</div>
         <div class="stat-value">${canceledTodayCount}</div>
       </button>
-      <button type="button" class="stat-card${state.historyFilter === "cash" ? " active" : ""}" data-history-filter="cash">
-        <div class="stat-label">💵 Cash Today</div>
-        <div class="stat-value">${formatCurrency(cashTotal)}</div>
-      </button>
-      <button type="button" class="stat-card${state.historyFilter === "upi" ? " active" : ""}" data-history-filter="upi">
-        <div class="stat-label">📱 UPI Today</div>
-        <div class="stat-value">${formatCurrency(upiTotal)}</div>
-      </button>
+      ${renderRevealableStatCard({
+        label: "💵 Cash Today",
+        amount: cashTotal,
+        statKey: "cash",
+        filterKey: "cash",
+        isActive: state.historyFilter === "cash"
+      })}
+      ${renderRevealableStatCard({
+        label: "📱 UPI Today",
+        amount: upiTotal,
+        statKey: "upi",
+        filterKey: "upi",
+        isActive: state.historyFilter === "upi"
+      })}
     `;
 
     const filterTitles = {
@@ -2875,6 +3225,12 @@
       renderMenu();
     });
 
+    if (el.categoryModalSearch) {
+      el.categoryModalSearch.addEventListener("input", () => {
+        renderCategoryModalGrid();
+      });
+    }
+
     document.querySelectorAll("[data-order-type]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.orderType = btn.dataset.orderType;
@@ -2956,9 +3312,15 @@
     el.markTakenOnSaveCheckbox.addEventListener("change", saveDraftCart);
 
     el.discountInput.addEventListener("input", (e) => {
-      state.discount = Math.max(0, Number(e.target.value) || 0);
+      const pct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+      if (Number(e.target.value) > 100) e.target.value = "100";
+      state.discount = pct;
       renderCart();
     });
+
+    if (el.holdOrderBtn) {
+      el.holdOrderBtn.addEventListener("click", holdCurrentOrder);
+    }
 
     el.clearCartBtn.addEventListener("click", () => {
       if (state.cart.length === 0) return;
@@ -3137,8 +3499,25 @@
     });
 
     el.salesSummaryGrid.addEventListener("click", (e) => {
+      const eyeBtn = e.target.closest("[data-toggle-stat]");
+      if (eyeBtn) {
+        const key = eyeBtn.dataset.toggleStat;
+        state.revealedStats[key] = !state.revealedStats[key];
+        renderHistoryModalContent();
+        return;
+      }
       const card = e.target.closest("[data-history-filter]");
       if (!card) return;
+      state.historyFilter = card.dataset.historyFilter;
+      renderHistoryModalContent();
+    });
+
+    el.salesSummaryGrid.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target.closest("[data-toggle-stat]")) return;
+      const card = e.target.closest("[data-history-filter]");
+      if (!card) return;
+      e.preventDefault();
       state.historyFilter = card.dataset.historyFilter;
       renderHistoryModalContent();
     });

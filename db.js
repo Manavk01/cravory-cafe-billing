@@ -47,7 +47,22 @@ async function sbFetch(path, options = {}) {
   return { data, headers: res.headers };
 }
 
+function parseSplitAmounts(paymentMode, billText, total) {
+  if (paymentMode === "Cash+UPI") {
+    const m = String(billText || "").match(/Cash\s+Rs\.?\s*(\d+)\s*\+\s*UPI\s+Rs\.?\s*(\d+)/i);
+    if (m) {
+      return { cashAmount: Number(m[1]) || 0, upiAmount: Number(m[2]) || 0 };
+    }
+    return { cashAmount: Number(total) || 0, upiAmount: 0 };
+  }
+  if (paymentMode === "Cash") return { cashAmount: Number(total) || 0, upiAmount: 0 };
+  if (paymentMode === "UPI") return { cashAmount: 0, upiAmount: Number(total) || 0 };
+  return { cashAmount: 0, upiAmount: 0 };
+}
+
 function rowToOrder(row) {
+  const total = Number(row.total) || 0;
+  const split = parseSplitAmounts(row.payment_mode, row.bill_text, total);
   return {
     id: row.id,
     orderNumber: row.order_number,
@@ -59,6 +74,8 @@ function rowToOrder(row) {
     customerName: row.customer_name || "",
     customerPhone: row.customer_phone || "",
     paymentMode: row.payment_mode,
+    cashAmount: split.cashAmount,
+    upiAmount: split.upiAmount,
     notes: row.notes || "",
     takenByCustomer: Boolean(row.taken_by_customer),
     takenAt: row.taken_at || null,
@@ -66,7 +83,7 @@ function rowToOrder(row) {
     totalQty: Number(row.total_qty) || 0,
     subtotal: Number(row.subtotal) || 0,
     discount: Number(row.discount) || 0,
-    total: Number(row.total) || 0,
+    total,
     billText: row.bill_text || ""
   };
 }
