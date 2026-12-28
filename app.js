@@ -20,6 +20,26 @@
   const DEFAULT_DELETE_PASSWORD = "1234";
   const DEFAULT_WORKER_PASSWORD = "0000";
 
+  const INVENTORY_RULE_LABELS = {
+    manual: "Manual update only",
+    boba_reg: "Auto -1 per Regular Boba",
+    boba_lrg: "Auto -1 per Large Boba",
+    boba_any: "Auto -1 per Any Boba Drink",
+    cold_drinks: "Auto -1 per Cold Coffee / Shake / Cooler",
+    food_takeaway: "Auto -1 per Takeaway / Delivery Food"
+  };
+
+  const DEFAULT_INVENTORY_ITEMS = [
+    { id: "stk-boba-reg", name: "Boba Cups (Regular)", qty: 80, unit: "pcs", minAlert: 25, rule: "boba_reg" },
+    { id: "stk-boba-lrg", name: "Boba Cups (Large)", qty: 60, unit: "pcs", minAlert: 20, rule: "boba_lrg" },
+    { id: "stk-boba-straw", name: "Fat Boba Straws", qty: 120, unit: "pcs", minAlert: 35, rule: "boba_any" },
+    { id: "stk-cold-cup", name: "Cold Coffee / Shake Cups", qty: 90, unit: "pcs", minAlert: 25, rule: "cold_drinks" },
+    { id: "stk-takeaway-box", name: "Takeaway Food Boxes", qty: 50, unit: "pcs", minAlert: 15, rule: "food_takeaway" },
+    { id: "stk-boba-pearls", name: "Tapioca Pearls / Popping Boba", qty: 6, unit: "pkts", minAlert: 2, rule: "manual" },
+    { id: "stk-matcha", name: "Matcha / Flavored Powders", qty: 4, unit: "pkts", minAlert: 1, rule: "manual" },
+    { id: "stk-milk", name: "Milk & Dairy Stock", qty: 12, unit: "L", minAlert: 4, rule: "manual" }
+  ];
+
   // Application State
   const state = {
     settings: loadSettings(),
@@ -69,6 +89,7 @@
       loading: false
     },
     dashboard: {
+      activeTab: "analytics",
       preset: "7days",
       fromDate: "",
       toDate: "",
@@ -128,9 +149,27 @@
     dbStatusText: document.getElementById("dbStatusText"),
     emailOrdersTopBtn: document.getElementById("emailOrdersTopBtn"),
     dashboardBtn: document.getElementById("dashboardBtn"),
+    lowStockNavBadge: document.getElementById("lowStockNavBadge"),
     dashboardModal: document.getElementById("dashboardModal"),
     dashSubtitle: document.getElementById("dashSubtitle"),
     dashRefreshBtn: document.getElementById("dashRefreshBtn"),
+    dashTabAnalyticsBtn: document.getElementById("dashTabAnalyticsBtn"),
+    dashTabStockBtn: document.getElementById("dashTabStockBtn"),
+    dashLowStockTabBadge: document.getElementById("dashLowStockTabBadge"),
+    dashAnalyticsView: document.getElementById("dashAnalyticsView"),
+    dashStockView: document.getElementById("dashStockView"),
+    dashLowStockBanner: document.getElementById("dashLowStockBanner"),
+    stockAddForm: document.getElementById("stockAddForm"),
+    stockNewName: document.getElementById("stockNewName"),
+    stockNewQty: document.getElementById("stockNewQty"),
+    stockNewUnit: document.getElementById("stockNewUnit"),
+    stockNewMin: document.getElementById("stockNewMin"),
+    stockNewRule: document.getElementById("stockNewRule"),
+    dashStockList: document.getElementById("dashStockList"),
+    dashAnalyticsFooterBtns: document.getElementById("dashAnalyticsFooterBtns"),
+    dashStockFooterBtns: document.getElementById("dashStockFooterBtns"),
+    stockExportCsvBtn: document.getElementById("stockExportCsvBtn"),
+    stockResetDefaultsBtn: document.getElementById("stockResetDefaultsBtn"),
     dashFromDate: document.getElementById("dashFromDate"),
     dashToDate: document.getElementById("dashToDate"),
     dashKpiGrid: document.getElementById("dashKpiGrid"),
@@ -321,6 +360,7 @@
     el.roleBadgeIcon.textContent = isAdmin ? "👑" : "👷";
     el.roleBadgeText.textContent = isAdmin ? "Admin • Logout" : "Worker • Logout";
     updateStorageMeterUI();
+    updateLowStockBadges();
   }
 
   function openLoginModal(defaultRole = "worker") {
@@ -789,9 +829,16 @@
             ownerEmail: data.settings.ownerEmail ?? state.settings.ownerEmail ?? "",
             web3formsKey: data.settings.web3formsKey ?? state.settings.web3formsKey ?? "",
             deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD,
-            workerPassword: data.settings.workerPassword || state.settings.workerPassword || DEFAULT_WORKER_PASSWORD
+            workerPassword: data.settings.workerPassword || state.settings.workerPassword || DEFAULT_WORKER_PASSWORD,
+            inventory: Array.isArray(data.settings.inventory)
+              ? normalizeInventoryList(data.settings.inventory)
+              : normalizeInventoryList(state.settings.inventory)
           };
           localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+          updateLowStockBadges();
+          if (el.dashboardModal && !el.dashboardModal.classList.contains("hidden") && state.dashboard.activeTab === "stock") {
+            renderStockView();
+          }
         }
 
         if (data.menuOverrides && typeof data.menuOverrides === "object") {
@@ -864,6 +911,22 @@
   }
 
   // --- Storage Helpers ---
+  function normalizeInventoryList(rawList) {
+    if (!Array.isArray(rawList)) {
+      return DEFAULT_INVENTORY_ITEMS.map((item) => ({ ...item }));
+    }
+    return rawList
+      .filter((it) => it && String(it.name || "").trim())
+      .map((it, idx) => ({
+        id: String(it.id || `stk-${Date.now()}-${idx}`).slice(0, 40),
+        name: String(it.name).trim().slice(0, 48),
+        qty: Math.max(0, Math.round(Number(it.qty) || 0)),
+        unit: String(it.unit || "pcs").trim().slice(0, 12) || "pcs",
+        minAlert: Math.max(0, Math.round(Number(it.minAlert) || 0)),
+        rule: INVENTORY_RULE_LABELS[it.rule] ? it.rule : "manual"
+      }));
+  }
+
   function loadSettings() {
     try {
       const saved =
@@ -875,7 +938,8 @@
           ownerEmail: saved.ownerEmail || "",
           web3formsKey: saved.web3formsKey || "",
           deletePassword: saved.deletePassword || DEFAULT_DELETE_PASSWORD,
-          workerPassword: saved.workerPassword || DEFAULT_WORKER_PASSWORD
+          workerPassword: saved.workerPassword || DEFAULT_WORKER_PASSWORD,
+          inventory: normalizeInventoryList(saved.inventory)
         };
       }
     } catch (_) {}
@@ -884,7 +948,8 @@
       ownerEmail: "",
       web3formsKey: "",
       deletePassword: DEFAULT_DELETE_PASSWORD,
-      workerPassword: DEFAULT_WORKER_PASSWORD
+      workerPassword: DEFAULT_WORKER_PASSWORD,
+      inventory: normalizeInventoryList(null)
     };
   }
 
@@ -1795,10 +1860,17 @@
       state.orderSeq.seq += 1;
       saveOrderSeq();
 
+      const newlyLowStock = deductInventoryForOrder(bill);
+
       resetCurrentOrder();
       el.previewModal.classList.add("hidden");
       el.billPanel.classList.remove("mobile-open");
-      showToast(`✅ Order #${bill.orderNumber} saved!`);
+      if (state.loggedRole === "admin" && newlyLowStock.length > 0) {
+        const names = newlyLowStock.slice(0, 2).map((s) => `${s.name} (${s.qty} ${s.unit})`).join(", ");
+        showToast(`✅ #${bill.orderNumber} saved • ⚠️ Low stock: ${names}`);
+      } else {
+        showToast(`✅ Order #${bill.orderNumber} saved!`);
+      }
 
       sendOrQueueDbAction({
         action: "createOrder",
@@ -3107,17 +3179,246 @@
   }
 
   // --- Admin Business & Sales Dashboard ---
-  function openDashboardModal() {
+  function openDashboardModal(initialTab = null) {
     if (state.loggedRole !== "admin") {
       showToast("Only Admin can access Business Dashboard.");
       return;
     }
     el.dashboardModal.classList.remove("hidden");
-    if (!state.dashboard.fromDate && !state.dashboard.toDate) {
-      applyDashboardPreset("7days");
-    } else {
-      loadDashboardData();
+    const targetTab = initialTab || state.dashboard.activeTab || "analytics";
+    switchDashboardTab(targetTab);
+    if (targetTab === "analytics") {
+      if (!state.dashboard.fromDate && !state.dashboard.toDate) {
+        applyDashboardPreset("7days");
+      } else {
+        loadDashboardData();
+      }
     }
+  }
+
+  function switchDashboardTab(tab) {
+    const nextTab = tab === "stock" ? "stock" : "analytics";
+    state.dashboard.activeTab = nextTab;
+    const isStock = nextTab === "stock";
+
+    if (el.dashTabAnalyticsBtn) {
+      el.dashTabAnalyticsBtn.classList.toggle("active", !isStock);
+      el.dashTabAnalyticsBtn.setAttribute("aria-selected", String(!isStock));
+    }
+    if (el.dashTabStockBtn) {
+      el.dashTabStockBtn.classList.toggle("active", isStock);
+      el.dashTabStockBtn.setAttribute("aria-selected", String(isStock));
+    }
+    if (el.dashAnalyticsView) el.dashAnalyticsView.classList.toggle("hidden", isStock);
+    if (el.dashStockView) el.dashStockView.classList.toggle("hidden", !isStock);
+    if (el.dashAnalyticsFooterBtns) el.dashAnalyticsFooterBtns.classList.toggle("hidden", isStock);
+    if (el.dashStockFooterBtns) el.dashStockFooterBtns.classList.toggle("hidden", !isStock);
+
+    if (isStock) {
+      renderStockView();
+    } else if (!state.dashboard.metrics) {
+      if (!state.dashboard.fromDate && !state.dashboard.toDate) {
+        applyDashboardPreset("7days");
+      } else {
+        loadDashboardData();
+      }
+    }
+  }
+
+  function getLowStockItems() {
+    const list = Array.isArray(state.settings.inventory) ? state.settings.inventory : [];
+    return list.filter((it) => Number(it.qty) <= Number(it.minAlert));
+  }
+
+  function updateLowStockBadges() {
+    const isAdmin = state.loggedRole === "admin";
+    const lowList = isAdmin ? getLowStockItems() : [];
+    const lowCount = lowList.length;
+
+    if (el.lowStockNavBadge) {
+      el.lowStockNavBadge.textContent = String(lowCount);
+      el.lowStockNavBadge.classList.toggle("hidden", !isAdmin || lowCount === 0);
+      if (lowCount > 0) {
+        el.lowStockNavBadge.title = `Low stock: ${lowList.map((i) => i.name).join(", ")}`;
+      }
+    }
+    if (el.dashLowStockTabBadge) {
+      el.dashLowStockTabBadge.textContent = `${lowCount} Low`;
+      el.dashLowStockTabBadge.classList.toggle("hidden", lowCount === 0);
+    }
+  }
+
+  function persistInventoryChange() {
+    state.settings.inventory = normalizeInventoryList(state.settings.inventory);
+    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+    updateLowStockBadges();
+    sendOrQueueDbAction({
+      action: "saveConfig",
+      settings: state.settings
+    }).catch(() => {});
+  }
+
+  function deductInventoryForOrder(bill) {
+    const inv = state.settings.inventory;
+    if (!Array.isArray(inv) || inv.length === 0 || !bill || !Array.isArray(bill.items)) {
+      return [];
+    }
+
+    const menuCatMap = new Map(state.menu.map((m) => [m.id, m.category]));
+    const coldDrinkCats = new Set(["cold-coffee", "mojitos", "coolers", "exotic-shake", "classic-shake"]);
+    const foodCats = new Set(["sandwich", "wraps", "pizza", "burger", "fries", "breads", "pasta", "maggie", "desserts"]);
+    const isTakeawayOrDelivery = bill.orderType === "Takeaway" || bill.orderType === "Delivery";
+
+    let regBobaCount = 0;
+    let lrgBobaCount = 0;
+    let anyBobaCount = 0;
+    let coldDrinkCount = 0;
+    let foodTakeawayCount = 0;
+
+    bill.items.forEach((it) => {
+      const qty = Math.max(0, Number(it.qty) || 0);
+      if (!qty) return;
+      const cat = menuCatMap.get(it.itemId) || "";
+      const vLabel = String(it.variantLabel || "").toLowerCase();
+
+      if (cat === "boba") {
+        anyBobaCount += qty;
+        if (vLabel.includes("large")) lrgBobaCount += qty;
+        else regBobaCount += qty;
+      } else if (coldDrinkCats.has(cat)) {
+        coldDrinkCount += qty;
+      } else if (isTakeawayOrDelivery && foodCats.has(cat)) {
+        foodTakeawayCount += qty;
+      }
+    });
+
+    let changed = false;
+    const newlyLow = [];
+
+    inv.forEach((item) => {
+      let deduct = 0;
+      if (item.rule === "boba_reg") deduct = regBobaCount;
+      else if (item.rule === "boba_lrg") deduct = lrgBobaCount;
+      else if (item.rule === "boba_any") deduct = anyBobaCount;
+      else if (item.rule === "cold_drinks") deduct = coldDrinkCount;
+      else if (item.rule === "food_takeaway") deduct = foodTakeawayCount;
+
+      if (deduct > 0 && item.qty > 0) {
+        const wasAboveMin = item.qty > item.minAlert;
+        item.qty = Math.max(0, item.qty - deduct);
+        changed = true;
+        if (wasAboveMin && item.qty <= item.minAlert) {
+          newlyLow.push(item);
+        } else if (item.qty === 0) {
+          newlyLow.push(item);
+        }
+      }
+    });
+
+    if (changed) {
+      persistInventoryChange();
+      if (el.dashboardModal && !el.dashboardModal.classList.contains("hidden") && state.dashboard.activeTab === "stock") {
+        renderStockView();
+      }
+    }
+    return newlyLow;
+  }
+
+  function renderStockView() {
+    if (!el.dashStockList) return;
+    const list = normalizeInventoryList(state.settings.inventory);
+    state.settings.inventory = list;
+    const lowItems = list.filter((it) => it.qty <= it.minAlert);
+
+    if (el.dashSubtitle) {
+      el.dashSubtitle.textContent = `${list.length} consumable(s) tracked • ${lowItems.length} low-stock alert(s)`;
+    }
+
+    if (el.dashLowStockBanner) {
+      if (lowItems.length > 0) {
+        el.dashLowStockBanner.classList.remove("hidden");
+        el.dashLowStockBanner.innerHTML = `
+          <span>⚠️ <strong>${lowItems.length} item(s) running low:</strong> ${lowItems
+            .map((i) => `${escapeHtml(i.name)} (${i.qty} ${escapeHtml(i.unit)})`)
+            .join(", ")}</span>
+        `;
+      } else {
+        el.dashLowStockBanner.classList.add("hidden");
+        el.dashLowStockBanner.innerHTML = "";
+      }
+    }
+
+    if (list.length === 0) {
+      el.dashStockList.innerHTML = `<div class="dash-empty" style="grid-column:1/-1;">No stock items yet. Add one above or click "Add Missing Starter Items".</div>`;
+      return;
+    }
+
+    // Show low stock cards first so urgent items stay on top
+    const sorted = [...list].sort((a, b) => {
+      const aLow = a.qty <= a.minAlert ? 0 : 1;
+      const bLow = b.qty <= b.minAlert ? 0 : 1;
+      return aLow - bLow;
+    });
+
+    el.dashStockList.innerHTML = sorted
+      .map((item) => {
+        const isLow = item.qty <= item.minAlert;
+        const barMax = Math.max(item.minAlert * 3, item.qty, 10);
+        const pct = Math.min(100, Math.round((item.qty / barMax) * 100));
+        const ruleText = INVENTORY_RULE_LABELS[item.rule] || INVENTORY_RULE_LABELS.manual;
+        return `
+          <div class="stock-card ${isLow ? "is-low" : ""}" data-stock-id="${escapeHtml(item.id)}">
+            <div class="stock-card-top">
+              <div>
+                <div class="stock-item-title">${escapeHtml(item.name)}</div>
+                <div class="stock-item-rule">${escapeHtml(ruleText)}</div>
+              </div>
+              <span class="stock-status-pill ${isLow ? "low" : ""}">${isLow ? "LOW STOCK" : "IN STOCK"}</span>
+            </div>
+            <div class="stock-meter-row">
+              <span><strong>${item.qty}</strong> ${escapeHtml(item.unit)} left</span>
+              <span>Alert ≤ ${item.minAlert} ${escapeHtml(item.unit)}</span>
+            </div>
+            <div class="stock-bar-track">
+              <div class="stock-bar-fill" style="width:${pct}%"></div>
+            </div>
+            <div class="stock-qty-controls">
+              <button type="button" class="stock-step-btn" data-stock-delta="-10">−10</button>
+              <button type="button" class="stock-step-btn" data-stock-delta="-1">−1</button>
+              <input type="number" min="0" step="1" class="stock-direct-input" data-stock-qty value="${item.qty}" aria-label="Current stock for ${escapeHtml(item.name)}" />
+              <button type="button" class="stock-step-btn restock" data-stock-delta="1">+1</button>
+              <button type="button" class="stock-step-btn restock" data-stock-delta="10">+10</button>
+              <label class="stock-min-label" title="Low stock alert threshold">
+                Min
+                <input type="number" min="0" step="1" class="stock-min-input" data-stock-min value="${item.minAlert}" />
+              </label>
+              <button type="button" class="stock-del-btn" data-stock-delete title="Remove stock item">🗑️</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function exportInventoryCsv() {
+    const list = normalizeInventoryList(state.settings.inventory);
+    if (list.length === 0) {
+      showToast("No stock items to export!");
+      return;
+    }
+    const headers = ["Item Name", "Current Stock", "Unit", "Low Alert At", "Status", "Auto-Deduct Rule"];
+    const rows = list.map((it) => [
+      it.name,
+      it.qty,
+      it.unit,
+      it.minAlert,
+      it.qty <= it.minAlert ? "LOW STOCK" : "OK",
+      INVENTORY_RULE_LABELS[it.rule] || "Manual"
+    ]);
+    const csvLines = [headers, ...rows]
+      .map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    triggerCsvFileDownload("\uFEFF" + csvLines, `cravory-stock-${getTodayDateKey()}.csv`, "Stock sheet downloaded!");
   }
 
   function applyDashboardPreset(preset) {
@@ -3695,7 +3996,8 @@
       ownerEmail,
       web3formsKey,
       deletePassword: nextPassword,
-      workerPassword: nextWorkerPassword
+      workerPassword: nextWorkerPassword,
+      inventory: normalizeInventoryList(state.settings.inventory)
     };
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
 
@@ -3988,10 +4290,110 @@
 
     // History, Dashboard, Filter, Email & Password Delete
     if (el.dashboardBtn) {
-      el.dashboardBtn.addEventListener("click", openDashboardModal);
+      el.dashboardBtn.addEventListener("click", () => openDashboardModal());
+    }
+    if (el.dashTabAnalyticsBtn) {
+      el.dashTabAnalyticsBtn.addEventListener("click", () => switchDashboardTab("analytics"));
+    }
+    if (el.dashTabStockBtn) {
+      el.dashTabStockBtn.addEventListener("click", () => switchDashboardTab("stock"));
+    }
+    if (el.stockAddForm) {
+      el.stockAddForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const name = (el.stockNewName.value || "").trim().slice(0, 48);
+        if (!name) return;
+        const qty = Math.max(0, Math.round(Number(el.stockNewQty.value) || 0));
+        const unit = (el.stockNewUnit.value || "pcs").trim().slice(0, 12) || "pcs";
+        const minAlert = Math.max(0, Math.round(Number(el.stockNewMin.value) || 0));
+        const rule = el.stockNewRule.value || "manual";
+        state.settings.inventory.push({
+          id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          name,
+          qty,
+          unit,
+          minAlert,
+          rule
+        });
+        persistInventoryChange();
+        renderStockView();
+        el.stockNewName.value = "";
+        showToast(`📦 Added ${name} (${qty} ${unit})`);
+      });
+    }
+    if (el.dashStockList) {
+      el.dashStockList.addEventListener("click", (e) => {
+        const card = e.target.closest("[data-stock-id]");
+        if (!card) return;
+        const id = card.dataset.stockId;
+        const item = (state.settings.inventory || []).find((it) => it.id === id);
+        if (!item) return;
+
+        const stepBtn = e.target.closest("[data-stock-delta]");
+        if (stepBtn) {
+          const delta = Number(stepBtn.dataset.stockDelta) || 0;
+          item.qty = Math.max(0, item.qty + delta);
+          persistInventoryChange();
+          renderStockView();
+          return;
+        }
+
+        if (e.target.closest("[data-stock-delete]")) {
+          state.settings.inventory = state.settings.inventory.filter((it) => it.id !== id);
+          persistInventoryChange();
+          renderStockView();
+          showToast(`Removed ${item.name}`);
+        }
+      });
+
+      el.dashStockList.addEventListener("change", (e) => {
+        const card = e.target.closest("[data-stock-id]");
+        if (!card) return;
+        const id = card.dataset.stockId;
+        const item = (state.settings.inventory || []).find((it) => it.id === id);
+        if (!item) return;
+
+        if (e.target.matches("[data-stock-qty]")) {
+          item.qty = Math.max(0, Math.round(Number(e.target.value) || 0));
+          persistInventoryChange();
+          renderStockView();
+        } else if (e.target.matches("[data-stock-min]")) {
+          item.minAlert = Math.max(0, Math.round(Number(e.target.value) || 0));
+          persistInventoryChange();
+          renderStockView();
+        }
+      });
+    }
+    if (el.stockExportCsvBtn) {
+      el.stockExportCsvBtn.addEventListener("click", exportInventoryCsv);
+    }
+    if (el.stockResetDefaultsBtn) {
+      el.stockResetDefaultsBtn.addEventListener("click", () => {
+        const existingNames = new Set((state.settings.inventory || []).map((i) => i.name.toLowerCase()));
+        let added = 0;
+        DEFAULT_INVENTORY_ITEMS.forEach((def) => {
+          if (!existingNames.has(def.name.toLowerCase())) {
+            state.settings.inventory.push({ ...def });
+            added += 1;
+          }
+        });
+        if (added === 0) {
+          showToast("All starter cafe items are already in your stock list.");
+          return;
+        }
+        persistInventoryChange();
+        renderStockView();
+        showToast(`✅ Added ${added} missing starter item(s)`);
+      });
     }
     if (el.dashRefreshBtn) {
-      el.dashRefreshBtn.addEventListener("click", loadDashboardData);
+      el.dashRefreshBtn.addEventListener("click", () => {
+        if (state.dashboard.activeTab === "stock") {
+          syncFromDatabase(false).then(() => renderStockView());
+        } else {
+          loadDashboardData();
+        }
+      });
     }
     document.querySelectorAll("[data-dash-preset]").forEach((btn) => {
       btn.addEventListener("click", () => applyDashboardPreset(btn.dataset.dashPreset));

@@ -39,6 +39,7 @@
       <button id="dashboardBtn" class="btn btn-dashboard admin-only" type="button" title="Business Analytics Dashboard &amp; Excel Reports">
         <span>📊</span>
         <span class="btn-label">Dashboard</span>
+        <span id="lowStockNavBadge" class="pill-count dash-alert-pill hidden" title="Low stock consumables alert">0</span>
       </button>
       <button id="emailOrdersTopBtn" class="btn btn-accent admin-only" type="button" title="Send all previous orders to your email">
         <span>📧</span>
@@ -456,6 +457,18 @@
         </div>
       </div>
       <div class="modal-body dash-body">
+        <!-- Dashboard Sub-View Tabs -->
+        <div class="dash-view-tabs" role="tablist">
+          <button id="dashTabAnalyticsBtn" type="button" class="dash-view-tab active" data-dash-tab="analytics" role="tab" aria-selected="true">
+            📊 Sales &amp; Excel
+          </button>
+          <button id="dashTabStockBtn" type="button" class="dash-view-tab" data-dash-tab="stock" role="tab" aria-selected="false">
+            📦 Stock &amp; Alerts
+            <span id="dashLowStockTabBadge" class="dash-tab-alert hidden">0 Low</span>
+          </button>
+        </div>
+
+        <div id="dashAnalyticsView" class="dash-subview">
         <!-- Period & Date Filter Bar -->
         <div class="dash-filter-bar">
           <div class="dash-presets">
@@ -512,15 +525,44 @@
             <div id="dashCategoriesAndHours" class="dash-cat-hours"></div>
           </div>
         </div>
+        </div>
+
+        <!-- Admin Inventory & Low Stock View -->
+        <div id="dashStockView" class="dash-subview hidden">
+          <div id="dashLowStockBanner" class="stock-alert-banner hidden"></div>
+          <div class="stock-info-note">
+            <span>💡 Compact Admin stock tracker (~1 KB in config — uses practically <strong>0 MB</strong> of your 500 MB DB). Works offline &amp; auto-deducts cups/straws/boxes when bills are saved.</span>
+          </div>
+          <form id="stockAddForm" class="stock-add-bar">
+            <input id="stockNewName" type="text" placeholder="Item name (e.g. Whipped Cream)" maxlength="40" required />
+            <input id="stockNewQty" type="number" min="0" step="1" placeholder="Qty" value="50" aria-label="Opening quantity" required />
+            <input id="stockNewUnit" type="text" placeholder="Unit (pcs/pkts/L)" value="pcs" maxlength="12" aria-label="Unit" required />
+            <input id="stockNewMin" type="number" min="0" step="1" placeholder="Alert At" value="15" aria-label="Low stock threshold" required />
+            <select id="stockNewRule" aria-label="Auto-deduct rule">
+              <option value="manual">Manual update only</option>
+              <option value="boba_reg">Auto -1 per Regular Boba</option>
+              <option value="boba_lrg">Auto -1 per Large Boba</option>
+              <option value="boba_any">Auto -1 per Any Boba Drink</option>
+              <option value="cold_drinks">Auto -1 per Cold Coffee / Shake / Cooler</option>
+              <option value="food_takeaway">Auto -1 per Takeaway / Delivery Food</option>
+            </select>
+            <button id="stockAddBtn" class="btn btn-primary" type="submit">+ Add Stock</button>
+          </form>
+          <div id="dashStockList" class="stock-grid"></div>
+        </div>
       </div>
 
       <div class="modal-footer dash-footer">
-        <div class="dash-export-group">
+        <div id="dashAnalyticsFooterBtns" class="dash-export-group">
           <button id="dashExcelOrdersBtn" class="btn btn-excel" type="button">📊 Excel: All Orders</button>
           <button id="dashExcelDailyBtn" class="btn btn-excel-soft" type="button">📅 Excel: Daily Sales</button>
           <button id="dashExcelItemsBtn" class="btn btn-excel-soft" type="button">🏆 Excel: Item Sales</button>
           <button id="dashPrintReportBtn" class="btn btn-outline-sm" type="button">🖨️ Print Summary</button>
           <button id="dashEmailReportBtn" class="btn btn-primary-sm-blue" type="button">📧 Email Summary</button>
+        </div>
+        <div id="dashStockFooterBtns" class="dash-export-group hidden">
+          <button id="stockExportCsvBtn" class="btn btn-excel-soft" type="button">📥 Excel: Stock Sheet</button>
+          <button id="stockResetDefaultsBtn" class="btn btn-outline-sm" type="button">🔄 Add Missing Starter Items</button>
         </div>
         <button class="btn btn-outline close-modal" data-close="dashboardModal" type="button">Close</button>
       </div>
