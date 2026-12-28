@@ -71,13 +71,16 @@
 
   <!-- Main Workspace -->
   <main class="pos-layout">
-    <!-- Center Column: Search, Category Tiles & Search Results -->
+    <!-- Left Sidebar Categories + Center Menu Grid -->
     <section class="menu-section" aria-label="Cafe Menu">
+      <!-- Category Pills Sidebar -->
+      <div class="category-bar" id="categoryBar" role="tablist" aria-label="Menu Categories"></div>
+
       <!-- Menu Header Summary & Search -->
       <div class="menu-meta-bar">
         <div class="menu-meta-title">
-          <h2 id="activeCategoryTitle" class="section-heading">Menu Categories</h2>
-          <p id="menuCountText" class="section-sub">Tap a category to view items</p>
+          <h2 id="activeCategoryTitle" class="section-heading">All Items</h2>
+          <p id="menuCountText" class="section-sub">Showing 0 items</p>
         </div>
         <div class="menu-search-box">
           <span class="search-icon" aria-hidden="true">🔍</span>
@@ -94,12 +97,6 @@
         </button>
       </div>
 
-      <!-- Center Category Tiles Grid -->
-      <div class="category-bar" id="categoryBar" role="tablist" aria-label="Menu Categories"></div>
-
-      <!-- Menu Search Results Grid -->
-      <div id="menuGrid" class="menu-grid hidden"></div>
-
       <!-- Held / Parked Orders (Shown only when orders are on hold) -->
       <div id="heldOrdersSection" class="held-orders-section hidden">
         <div class="held-orders-header">
@@ -108,6 +105,9 @@
         </div>
         <div id="heldOrdersList" class="held-orders-list"></div>
       </div>
+
+      <!-- Menu Grid -->
+      <div id="menuGrid" class="menu-grid"></div>
     </section>
 
     <!-- Right Column (Desktop) / Slide-up Drawer (Mobile): Current Bill -->
@@ -235,31 +235,6 @@
     <button id="mobileViewBillBtn" class="btn btn-primary-sm" type="button">
       View Bill &amp; Save →
     </button>
-  </div>
-
-  <!-- Full Category / All Menu Popup Modal -->
-  <div id="categoryMenuModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="categoryModalTitle">
-    <div class="modal-card modal-full">
-      <div class="modal-header category-modal-header">
-        <div>
-          <h3 id="categoryModalTitle">All Menu</h3>
-          <p id="categoryModalSub" class="modal-sub">Tap items to add to Current Order</p>
-        </div>
-        <div class="category-modal-search">
-          <span class="search-icon" aria-hidden="true">🔍</span>
-          <input id="categoryModalSearch" type="search" placeholder="Filter items in this menu..." autocomplete="off" />
-        </div>
-        <button class="btn-icon close-modal" data-close="categoryMenuModal" type="button" aria-label="Close">✕</button>
-      </div>
-      <div class="modal-body">
-        <div id="categoryModalCartStrip" class="category-modal-cart-strip hidden"></div>
-        <div id="categoryModalGrid" class="menu-grid"></div>
-      </div>
-      <div class="modal-footer">
-        <span id="categoryModalCartSummary" class="category-modal-bill-info">Current Bill: 0 items • ₹0</span>
-        <button class="btn btn-primary close-modal" data-close="categoryMenuModal" type="button">✅ Done</button>
-      </div>
-    </div>
   </div>
 
   <!-- Variant / Add-on Picker Modal -->

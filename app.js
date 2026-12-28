@@ -78,13 +78,6 @@
     activeCategoryTitle: document.getElementById("activeCategoryTitle"),
     menuCountText: document.getElementById("menuCountText"),
     menuGrid: document.getElementById("menuGrid"),
-    categoryMenuModal: document.getElementById("categoryMenuModal"),
-    categoryModalTitle: document.getElementById("categoryModalTitle"),
-    categoryModalSub: document.getElementById("categoryModalSub"),
-    categoryModalSearch: document.getElementById("categoryModalSearch"),
-    categoryModalCartStrip: document.getElementById("categoryModalCartStrip"),
-    categoryModalGrid: document.getElementById("categoryModalGrid"),
-    categoryModalCartSummary: document.getElementById("categoryModalCartSummary"),
     cartItemsContainer: document.getElementById("cartItemsContainer"),
     orderNumberDisplay: document.getElementById("orderNumberDisplay"),
     editingBanner: document.getElementById("editingBanner"),
@@ -976,43 +969,22 @@
   }
 
   // --- Rendering Categories & Menu ---
-  function getCategoryCartQty(catId) {
-    if (catId === "all") {
-      return state.cart.reduce((sum, c) => sum + c.qty, 0);
-    }
-    return state.cart.reduce((sum, c) => {
-      const item = state.menu.find((m) => m.id === c.itemId);
-      return item && item.category === catId ? sum + c.qty : sum;
-    }, 0);
-  }
-
   function renderCategories() {
     el.categoryBar.innerHTML = "";
     window.CRAVORY_CATEGORIES.forEach((cat) => {
-      const itemCount =
-        cat.id === "all"
-          ? state.menu.length
-          : state.menu.filter((i) => i.category === cat.id).length;
-      const cartQty = getCategoryCartQty(cat.id);
-
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `cat-pill${cat.id === "all" ? " is-all-tile" : ""}${cartQty > 0 ? " has-cart" : ""}`;
-      btn.innerHTML = `
-        <div class="cat-tile-top">
-          <span class="cat-tile-icon">${cat.icon}</span>
-          ${cartQty > 0 ? `<span class="cat-tile-badge">${cartQty}</span>` : ""}
-        </div>
-        <div class="cat-tile-name">${escapeHtml(cat.name)}</div>
-        <div class="cat-tile-count">${itemCount} item${itemCount === 1 ? "" : "s"}</div>
-      `;
+      btn.className = `cat-pill${state.activeCategory === cat.id ? " active" : ""}`;
+      btn.innerHTML = `<span>${cat.icon}</span><span>${cat.name}</span>`;
       btn.addEventListener("click", () => {
+        state.activeCategory = cat.id;
         if (state.searchQuery) {
           state.searchQuery = "";
           el.searchInput.value = "";
           el.clearSearchBtn.classList.add("hidden");
         }
-        openCategoryModal(cat.id);
+        renderCategories();
+        renderMenu();
       });
       el.categoryBar.appendChild(btn);
     });
@@ -1023,10 +995,11 @@
     return found ? found.name : catId;
   }
 
-  function getFilteredMenu(catId = state.activeCategory, queryText = state.searchQuery) {
-    const q = String(queryText || "").trim().toLowerCase();
+  function getFilteredMenu() {
+    const q = state.searchQuery.trim().toLowerCase();
     return state.menu.filter((item) => {
-      const catMatch = catId === "all" || item.category === catId;
+      const catMatch =
+        Boolean(q) || state.activeCategory === "all" || item.category === state.activeCategory;
       if (!catMatch) return false;
       if (!q) return true;
       return (
@@ -1257,73 +1230,15 @@
     targetGrid.appendChild(frag);
   }
 
-  function updateCategoryModalCartSummary() {
-    if (!el.categoryModalCartSummary) return;
-    const { totalQty, grandTotal } = calculateTotals();
-    el.categoryModalCartSummary.textContent = `Current Bill: ${totalQty} item${totalQty === 1 ? "" : "s"} • ${formatCurrency(grandTotal)}`;
-
-    if (el.categoryModalCartStrip) {
-      if (state.cart.length === 0) {
-        el.categoryModalCartStrip.classList.add("hidden");
-        el.categoryModalCartStrip.innerHTML = "";
-      } else {
-        el.categoryModalCartStrip.classList.remove("hidden");
-        el.categoryModalCartStrip.innerHTML = "";
-        state.cart.forEach((c) => {
-          const chip = document.createElement("div");
-          chip.className = "modal-cart-chip";
-          chip.innerHTML = `
-            <span>${escapeHtml(c.name)}${c.variantLabel ? ` (${escapeHtml(c.variantLabel)})` : ""}</span>
-            <button type="button" class="modal-chip-step dec" aria-label="Decrease">−</button>
-            <span>${c.qty}</span>
-            <button type="button" class="modal-chip-step" aria-label="Increase">+</button>
-          `;
-          const [decBtn, incBtn] = chip.querySelectorAll("button");
-          decBtn.addEventListener("click", () => updateCartQty(c.key, -1));
-          incBtn.addEventListener("click", () => updateCartQty(c.key, 1));
-          el.categoryModalCartStrip.appendChild(chip);
-        });
-      }
-    }
-  }
-
-  function renderCategoryModalGrid() {
-    if (!el.categoryMenuModal || el.categoryMenuModal.classList.contains("hidden")) return;
-    const cat = window.CRAVORY_CATEGORIES.find((c) => c.id === state.activeCategory);
-    const modalQuery = el.categoryModalSearch ? el.categoryModalSearch.value : "";
-    const items = getFilteredMenu(state.activeCategory, modalQuery);
-    el.categoryModalTitle.textContent = cat ? `${cat.icon} ${cat.name}` : "All Items";
-    el.categoryModalSub.textContent = `Showing ${items.length} item${items.length === 1 ? "" : "s"} • Tap items to add to bill`;
-    renderItemsIntoGrid(el.categoryModalGrid, items, state.activeCategory === "all");
-    updateCategoryModalCartSummary();
-  }
-
-  function openCategoryModal(catId) {
-    state.activeCategory = catId || "all";
-    if (el.categoryModalSearch) el.categoryModalSearch.value = "";
-    el.categoryMenuModal.classList.remove("hidden");
-    renderCategoryModalGrid();
-  }
-
   function renderMenu() {
-    const q = state.searchQuery.trim();
-    renderCategories();
+    const items = getFilteredMenu();
+    const catTitle = getCategoryName(state.activeCategory);
+    el.activeCategoryTitle.textContent = state.searchQuery.trim()
+      ? `Search: "${state.searchQuery.trim()}"`
+      : catTitle;
+    el.menuCountText.textContent = `Showing ${items.length} item${items.length === 1 ? "" : "s"}`;
 
-    if (q) {
-      const items = getFilteredMenu("all", q);
-      el.activeCategoryTitle.textContent = `Search: "${q}"`;
-      el.menuCountText.textContent = `Showing ${items.length} matching item${items.length === 1 ? "" : "s"}`;
-      el.categoryBar.classList.add("hidden");
-      el.menuGrid.classList.remove("hidden");
-      renderItemsIntoGrid(el.menuGrid, items, false);
-    } else {
-      el.categoryBar.classList.remove("hidden");
-      el.menuGrid.classList.add("hidden");
-      el.activeCategoryTitle.textContent = "Menu Categories";
-      el.menuCountText.textContent = `${window.CRAVORY_CATEGORIES.length - 1} categories • ${state.menu.length} items`;
-    }
-
-    renderCategoryModalGrid();
+    renderItemsIntoGrid(el.menuGrid, items, state.activeCategory === "all" && !state.searchQuery.trim());
   }
 
   // --- Cart Logic ---
@@ -3224,12 +3139,6 @@
       el.clearSearchBtn.classList.add("hidden");
       renderMenu();
     });
-
-    if (el.categoryModalSearch) {
-      el.categoryModalSearch.addEventListener("input", () => {
-        renderCategoryModalGrid();
-      });
-    }
 
     document.querySelectorAll("[data-order-type]").forEach((btn) => {
       btn.addEventListener("click", () => {
