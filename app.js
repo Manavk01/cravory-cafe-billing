@@ -936,6 +936,23 @@
     return `${window.CRAVORY_CONFIG.currency}${num}`;
   }
 
+  function formatWaitingElapsed(timestampIso) {
+    if (!timestampIso) return "0 mins";
+    const ms = Date.now() - new Date(timestampIso).getTime();
+    if (!Number.isFinite(ms) || ms < 0) return "0 mins";
+    const mins = Math.floor(ms / 60000);
+    if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"}`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  }
+
+  function refreshWaitingElapsedBadges() {
+    document.querySelectorAll("[data-waiting-since]").forEach((badge) => {
+      badge.textContent = `⏱ ${formatWaitingElapsed(badge.dataset.waitingSince)}`;
+    });
+  }
+
   function formatTimestamp(date = new Date()) {
     return date.toLocaleString("en-IN", {
       day: "2-digit",
@@ -962,6 +979,9 @@
         ensureTodaySeq();
         if (!state.editingOrderNumber) renderCart();
         updateHistoryBadge();
+      }
+      if (now.getSeconds() % 10 === 0) {
+        refreshWaitingElapsedBadges();
       }
     };
     tick();
@@ -2188,7 +2208,10 @@
         ord.takenAt ? ` • ${escapeHtml(ord.takenAt)}` : ""
       }</span>`;
     } else {
-      statusBadge = `<span class="status-badge waiting">⏳ Waiting for Customer</span>`;
+      const waitElapsed = formatWaitingElapsed(ord.timestampIso);
+      statusBadge = `<span class="status-badge waiting">⏳ Waiting for Customer</span><span class="waiting-elapsed-badge" data-waiting-since="${escapeHtml(
+        ord.timestampIso || ""
+      )}">⏱ ${escapeHtml(waitElapsed)}</span>`;
     }
 
     const paymentBadge = isCanceled
@@ -2305,7 +2328,10 @@
         ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""
       }</span>`;
     } else {
-      statusBadge = `<span class="status-badge waiting">⏳ Waiting</span>`;
+      const waitElapsed = formatWaitingElapsed(ord.timestampIso);
+      statusBadge = `<span class="status-badge waiting">⏳ Waiting</span><span class="waiting-elapsed-badge" data-waiting-since="${escapeHtml(
+        ord.timestampIso || ""
+      )}">⏱ ${escapeHtml(waitElapsed)}</span>`;
     }
 
     let paymentBadge = "";

@@ -2297,6 +2297,19 @@ input {
   color: #15803d;
 }
 
+.waiting-elapsed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.73rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #dc2626;
+  border: 1px solid #fca5a5;
+}
+
 .history-items-box {
   background: #f8fafc;
   border: 1px solid #eef2f7;
