@@ -36,6 +36,10 @@
         <span class="db-dot"></span>
         <span id="dbStatusText">Local</span>
       </span>
+      <button id="dashboardBtn" class="btn btn-dashboard admin-only" type="button" title="Business Analytics Dashboard &amp; Excel Reports">
+        <span>📊</span>
+        <span class="btn-label">Dashboard</span>
+      </button>
       <button id="emailOrdersTopBtn" class="btn btn-accent admin-only" type="button" title="Send all previous orders to your email">
         <span>📧</span>
         <span class="btn-label">Email Orders</span>
@@ -421,6 +425,91 @@
           <button id="archiveDeleteFilteredBtn" class="btn btn-delete-order" style="margin-left:0;" type="button" disabled>🗑️ Delete Filtered</button>
           <button class="btn btn-outline close-modal" data-close="archiveModal" type="button">Close</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Business & Analytics Dashboard Modal -->
+  <div id="dashboardModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dashboardModalTitle">
+    <div class="modal-card modal-dash">
+      <div class="modal-header dash-modal-header">
+        <div>
+          <h3 id="dashboardModalTitle" style="color:#ffffff;">📊 Business Analytics &amp; Sales Dashboard</h3>
+          <p id="dashSubtitle" class="modal-sub" style="color:rgba(255,255,255,0.82);">Loading analytics...</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="dashRefreshBtn" class="btn btn-dash-ghost" type="button">🔄 Refresh</button>
+          <button class="btn-icon close-modal" style="background:rgba(255,255,255,0.16);color:#ffffff;" data-close="dashboardModal" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body dash-body">
+        <!-- Period & Date Filter Bar -->
+        <div class="dash-filter-bar">
+          <div class="dash-presets">
+            <button type="button" class="dash-pill" data-dash-preset="today">Today</button>
+            <button type="button" class="dash-pill" data-dash-preset="yesterday">Yesterday</button>
+            <button type="button" class="dash-pill active" data-dash-preset="7days">Last 7 Days</button>
+            <button type="button" class="dash-pill" data-dash-preset="month">This Month</button>
+            <button type="button" class="dash-pill" data-dash-preset="30days">Last 30 Days</button>
+          </div>
+          <div class="dash-date-range">
+            <input id="dashFromDate" type="date" aria-label="From date" />
+            <span>to</span>
+            <input id="dashToDate" type="date" aria-label="To date" />
+          </div>
+        </div>
+
+        <!-- 6 Modern KPI Cards -->
+        <div id="dashKpiGrid" class="dash-kpi-grid"></div>
+
+        <!-- Charts & Mix Row -->
+        <div class="dash-two-col">
+          <div class="dash-panel">
+            <div class="dash-panel-head">
+              <h4 id="dashTrendTitle">📈 Sales Trend</h4>
+              <span id="dashTrendMeta" class="dash-panel-meta"></span>
+            </div>
+            <div id="dashTrendChart" class="dash-trend-chart"></div>
+          </div>
+
+          <div class="dash-panel">
+            <div class="dash-panel-head">
+              <h4>💳 Payment &amp; Channel Mix</h4>
+              <span id="dashMixMeta" class="dash-panel-meta"></span>
+            </div>
+            <div id="dashBreakdownPanel" class="dash-breakdown-panel"></div>
+          </div>
+        </div>
+
+        <!-- Top Items & Categories / Peak Hours Row -->
+        <div class="dash-two-col">
+          <div class="dash-panel">
+            <div class="dash-panel-head">
+              <h4>🏆 Top 10 Best-Selling Items</h4>
+              <span id="dashItemsMeta" class="dash-panel-meta"></span>
+            </div>
+            <div id="dashTopItems" class="dash-top-items"></div>
+          </div>
+
+          <div class="dash-panel">
+            <div class="dash-panel-head">
+              <h4>📦 Category Revenue &amp; Peak Hours</h4>
+              <span class="dash-panel-meta">Top performers</span>
+            </div>
+            <div id="dashCategoriesAndHours" class="dash-cat-hours"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer dash-footer">
+        <div class="dash-export-group">
+          <button id="dashExcelOrdersBtn" class="btn btn-excel" type="button">📊 Excel: All Orders</button>
+          <button id="dashExcelDailyBtn" class="btn btn-excel-soft" type="button">📅 Excel: Daily Sales</button>
+          <button id="dashExcelItemsBtn" class="btn btn-excel-soft" type="button">🏆 Excel: Item Sales</button>
+          <button id="dashPrintReportBtn" class="btn btn-outline-sm" type="button">🖨️ Print Summary</button>
+          <button id="dashEmailReportBtn" class="btn btn-primary-sm-blue" type="button">📧 Email Summary</button>
+        </div>
+        <button class="btn btn-outline close-modal" data-close="dashboardModal" type="button">Close</button>
       </div>
     </div>
   </div>

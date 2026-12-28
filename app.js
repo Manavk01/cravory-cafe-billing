@@ -66,6 +66,14 @@
       totalCount: 0,
       orders: [],
       loading: false
+    },
+    dashboard: {
+      preset: "7days",
+      fromDate: "",
+      toDate: "",
+      orders: [],
+      metrics: null,
+      loading: false
     }
   };
 
@@ -118,6 +126,26 @@
     dbStatusBadge: document.getElementById("dbStatusBadge"),
     dbStatusText: document.getElementById("dbStatusText"),
     emailOrdersTopBtn: document.getElementById("emailOrdersTopBtn"),
+    dashboardBtn: document.getElementById("dashboardBtn"),
+    dashboardModal: document.getElementById("dashboardModal"),
+    dashSubtitle: document.getElementById("dashSubtitle"),
+    dashRefreshBtn: document.getElementById("dashRefreshBtn"),
+    dashFromDate: document.getElementById("dashFromDate"),
+    dashToDate: document.getElementById("dashToDate"),
+    dashKpiGrid: document.getElementById("dashKpiGrid"),
+    dashTrendTitle: document.getElementById("dashTrendTitle"),
+    dashTrendMeta: document.getElementById("dashTrendMeta"),
+    dashTrendChart: document.getElementById("dashTrendChart"),
+    dashMixMeta: document.getElementById("dashMixMeta"),
+    dashBreakdownPanel: document.getElementById("dashBreakdownPanel"),
+    dashItemsMeta: document.getElementById("dashItemsMeta"),
+    dashTopItems: document.getElementById("dashTopItems"),
+    dashCategoriesAndHours: document.getElementById("dashCategoriesAndHours"),
+    dashExcelOrdersBtn: document.getElementById("dashExcelOrdersBtn"),
+    dashExcelDailyBtn: document.getElementById("dashExcelDailyBtn"),
+    dashExcelItemsBtn: document.getElementById("dashExcelItemsBtn"),
+    dashPrintReportBtn: document.getElementById("dashPrintReportBtn"),
+    dashEmailReportBtn: document.getElementById("dashEmailReportBtn"),
     historyBtn: document.getElementById("historyBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
     customItemBtn: document.getElementById("customItemBtn"),
@@ -2959,10 +2987,13 @@
       "Status",
       "Taken At",
       "Payment Mode",
+      "Cash ₹",
+      "UPI ₹",
       "Items",
+      "Note",
       "Subtotal",
-      "Discount",
-      "Total"
+      "Discount ₹",
+      "Total ₹"
     ];
 
     const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
@@ -2971,16 +3002,20 @@
       const itemsSummary = (o.items || [])
         .map((i) => `${i.qty}x ${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}`)
         .join("; ");
+      const split = getOrderCashUpiAmounts(o);
       return [
         o.orderNumber,
         o.timestampText,
         o.orderType,
         o.customerName || "",
         o.customerPhone || "",
-        o.takenByCustomer ? "Taken by Customer" : "Waiting",
+        o.paymentMode === "Canceled" ? "Canceled" : o.takenByCustomer ? "Taken by Customer" : "Waiting",
         o.takenAt || "",
         formatPaymentDisplay(o),
+        split.cash,
+        split.upi,
         itemsSummary,
+        o.notes || "",
         o.subtotal,
         o.discount || 0,
         o.total
@@ -2989,17 +3024,541 @@
         .join(",");
     });
 
-    const csvContent = [headers.map(escapeCsv).join(","), ...rows].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const csvContent = "\uFEFF" + [headers.map(escapeCsv).join(","), ...rows].join("\n");
+    triggerCsvFileDownload(csvContent, `${filePrefix}-${getTodayDateKey()}.csv`, "Downloaded Excel/CSV report!");
+  }
+
+  function triggerCsvFileDownload(csvWithBom, filename, toastMsg = "Excel file downloaded!") {
+    const blob = new Blob([csvWithBom], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${filePrefix}-${getTodayDateKey()}.csv`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast("Downloaded orders CSV!");
+    showToast(toastMsg);
+  }
+
+  // --- Admin Business & Sales Dashboard ---
+  function openDashboardModal() {
+    if (state.loggedRole !== "admin") {
+      showToast("Only Admin can access Business Dashboard.");
+      return;
+    }
+    el.dashboardModal.classList.remove("hidden");
+    if (!state.dashboard.fromDate && !state.dashboard.toDate) {
+      applyDashboardPreset("7days");
+    } else {
+      loadDashboardData();
+    }
+  }
+
+  function applyDashboardPreset(preset) {
+    state.dashboard.preset = preset;
+    const now = new Date();
+    let from = "";
+    let to = formatDateInputValue(now);
+
+    if (preset === "today") {
+      from = to;
+    } else if (preset === "yesterday") {
+      const yest = new Date(now);
+      yest.setDate(now.getDate() - 1);
+      from = formatDateInputValue(yest);
+      to = from;
+    } else if (preset === "7days") {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      from = formatDateInputValue(start);
+    } else if (preset === "month") {
+      from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    } else if (preset === "30days") {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 29);
+      from = formatDateInputValue(start);
+    }
+
+    state.dashboard.fromDate = from;
+    state.dashboard.toDate = to;
+    el.dashFromDate.value = from;
+    el.dashToDate.value = to;
+
+    document.querySelectorAll("[data-dash-preset]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.dashPreset === preset)
+    );
+    loadDashboardData();
+  }
+
+  async function loadDashboardData() {
+    if (state.loggedRole !== "admin") return;
+    state.dashboard.fromDate = el.dashFromDate.value;
+    state.dashboard.toDate = el.dashToDate.value;
+    state.dashboard.loading = true;
+    el.dashSubtitle.textContent = "Loading sales & analytics...";
+
+    const from = state.dashboard.fromDate;
+    const to = state.dashboard.toDate;
+    let fetchedOrders = [];
+    let isRemote = false;
+
+    if (state.dbConnected && navigator.onLine) {
+      try {
+        const { startIso, endIso } = getDayRangeIso(from, to);
+        const qs = new URLSearchParams({ mode: "analytics" });
+        if (startIso) qs.set("startIso", startIso);
+        if (endIso) qs.set("endIso", endIso);
+
+        const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.ok && Array.isArray(data.orders)) {
+            fetchedOrders = data.orders;
+            isRemote = true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!isRemote) {
+      const { startIso, endIso } = getDayRangeIso(from, to);
+      const startMs = startIso ? new Date(startIso).getTime() : 0;
+      const endMs = endIso ? new Date(endIso).getTime() : Infinity;
+      fetchedOrders = state.orders.filter((o) => {
+        const t = o.timestampIso ? new Date(o.timestampIso).getTime() : Date.now();
+        return t >= startMs && t <= endMs;
+      });
+    } else if (state.offlineQueue.length > 0) {
+      const { startIso, endIso } = getDayRangeIso(from, to);
+      const startMs = startIso ? new Date(startIso).getTime() : 0;
+      const endMs = endIso ? new Date(endIso).getTime() : Infinity;
+      const existingIds = new Set(fetchedOrders.map((o) => o.id));
+      state.orders.forEach((o) => {
+        if (existingIds.has(o.id)) return;
+        const t = o.timestampIso ? new Date(o.timestampIso).getTime() : Date.now();
+        if (t >= startMs && t <= endMs) fetchedOrders.push(o);
+      });
+    }
+
+    state.dashboard.orders = fetchedOrders;
+    state.dashboard.loading = false;
+    state.dashboard.metrics = computeDashboardMetrics(fetchedOrders, from && to && from === to);
+    renderDashboardUI(isRemote);
+  }
+
+  function formatHourLabel(hourNum) {
+    const h = Number(hourNum) % 24;
+    if (h === 0) return "12 AM";
+    if (h < 12) return `${h} AM`;
+    if (h === 12) return "12 PM";
+    return `${h - 12} PM`;
+  }
+
+  function computeDashboardMetrics(orders, isSingleDay) {
+    const activeOrders = orders.filter((o) => o.paymentMode !== "Canceled");
+    const canceledOrders = orders.filter((o) => o.paymentMode === "Canceled");
+
+    let netRevenue = 0;
+    let totalDiscounts = 0;
+    let cashTotal = 0;
+    let upiTotal = 0;
+    let unpaidTotal = 0;
+    let unpaidCount = 0;
+    let splitCount = 0;
+    let takenCount = 0;
+    let waitingCount = 0;
+
+    const channelMap = {
+      "Dine-In": { count: 0, total: 0 },
+      Takeaway: { count: 0, total: 0 },
+      Delivery: { count: 0, total: 0 }
+    };
+
+    const dailyMap = new Map();
+    const hourlyMap = new Map();
+    const itemMap = new Map();
+    const categoryMap = new Map();
+
+    const menuLookup = new Map();
+    state.menu.forEach((m) => menuLookup.set(m.id, m));
+
+    activeOrders.forEach((o) => {
+      const total = Number(o.total) || 0;
+      const disc = Number(o.discount) || 0;
+      netRevenue += total;
+      totalDiscounts += disc;
+
+      if (o.takenByCustomer) takenCount += 1;
+      else waitingCount += 1;
+
+      const split = getOrderCashUpiAmounts(o);
+      cashTotal += split.cash;
+      upiTotal += split.upi;
+      if (o.paymentMode === "Cash+UPI") splitCount += 1;
+      if (o.paymentMode === "Pending") {
+        unpaidCount += 1;
+        unpaidTotal += total;
+      }
+
+      const chKey = channelMap[o.orderType] ? o.orderType : "Dine-In";
+      channelMap[chKey].count += 1;
+      channelMap[chKey].total += total;
+
+      const dObj = o.timestampIso ? new Date(o.timestampIso) : new Date();
+      const validDate = !Number.isNaN(dObj.getTime()) ? dObj : new Date();
+      const dayKey = formatDateInputValue(validDate);
+      const dayLabel = validDate.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+
+      if (!dailyMap.has(dayKey)) {
+        dailyMap.set(dayKey, {
+          dateKey: dayKey,
+          label: dayLabel,
+          orders: 0,
+          canceled: 0,
+          cash: 0,
+          upi: 0,
+          unpaid: 0,
+          discount: 0,
+          revenue: 0
+        });
+      }
+      const dEntry = dailyMap.get(dayKey);
+      dEntry.orders += 1;
+      dEntry.cash += split.cash;
+      dEntry.upi += split.upi;
+      if (o.paymentMode === "Pending") dEntry.unpaid += total;
+      dEntry.discount += disc;
+      dEntry.revenue += total;
+
+      const hr = validDate.getHours();
+      if (!hourlyMap.has(hr)) {
+        hourlyMap.set(hr, { hour: hr, label: formatHourLabel(hr), orders: 0, revenue: 0 });
+      }
+      const hEntry = hourlyMap.get(hr);
+      hEntry.orders += 1;
+      hEntry.revenue += total;
+
+      (o.items || []).forEach((it) => {
+        const qty = Number(it.qty) || 0;
+        const rev = (Number(it.unitPrice) || 0) * qty;
+        const itemKey = `${it.name}${it.variantLabel ? ` (${it.variantLabel})` : ""}`;
+        const matchedMenu = menuLookup.get(it.itemId);
+        const catName = matchedMenu ? getCategoryName(matchedMenu.category) : "Custom / Other";
+
+        if (!itemMap.has(itemKey)) {
+          itemMap.set(itemKey, { name: itemKey, category: catName, qty: 0, revenue: 0 });
+        }
+        const iEntry = itemMap.get(itemKey);
+        iEntry.qty += qty;
+        iEntry.revenue += rev;
+
+        if (!categoryMap.has(catName)) {
+          categoryMap.set(catName, { category: catName, qty: 0, revenue: 0 });
+        }
+        const cEntry = categoryMap.get(catName);
+        cEntry.qty += qty;
+        cEntry.revenue += rev;
+      });
+    });
+
+    canceledOrders.forEach((o) => {
+      const dObj = o.timestampIso ? new Date(o.timestampIso) : new Date();
+      if (Number.isNaN(dObj.getTime())) return;
+      const dayKey = formatDateInputValue(dObj);
+      if (dailyMap.has(dayKey)) {
+        dailyMap.get(dayKey).canceled += 1;
+      }
+    });
+
+    const dailyList = Array.from(dailyMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    const hourlyList = Array.from(hourlyMap.values()).sort((a, b) => a.hour - b.hour);
+    const topItems = Array.from(itemMap.values()).sort((a, b) => b.revenue - a.revenue || b.qty - a.qty);
+    const topCategories = Array.from(categoryMap.values()).sort((a, b) => b.revenue - a.revenue);
+    const peakHours = [...hourlyList].sort((a, b) => b.orders - a.orders || b.revenue - a.revenue).slice(0, 4);
+
+    const aov = activeOrders.length > 0 ? Math.round(netRevenue / activeOrders.length) : 0;
+
+    return {
+      isSingleDay,
+      activeCount: activeOrders.length,
+      canceledCount: canceledOrders.length,
+      netRevenue,
+      totalDiscounts,
+      aov,
+      cashTotal,
+      upiTotal,
+      unpaidTotal,
+      unpaidCount,
+      splitCount,
+      takenCount,
+      waitingCount,
+      channelMap,
+      dailyList,
+      hourlyList,
+      topItems,
+      topCategories,
+      peakHours
+    };
+  }
+
+  function renderDashboardUI(isRemote) {
+    const m = state.dashboard.metrics;
+    if (!m) return;
+
+    const from = state.dashboard.fromDate || "Start";
+    const to = state.dashboard.toDate || "Today";
+    el.dashSubtitle.textContent = `${from} to ${to} • ${
+      isRemote ? "Live Cloud DB Analytics" : "Local Device Orders Only"
+    }`;
+
+    const cashPct = m.netRevenue > 0 ? Math.round((m.cashTotal / m.netRevenue) * 100) : 0;
+    const upiPct = m.netRevenue > 0 ? Math.round((m.upiTotal / m.netRevenue) * 100) : 0;
+    const unpaidPct = m.netRevenue > 0 ? Math.round((m.unpaidTotal / m.netRevenue) * 100) : 0;
+
+    el.dashKpiGrid.innerHTML = `
+      <div class="kpi-card kpi-revenue">
+        <div class="kpi-label">💰 Net Revenue</div>
+        <div class="kpi-value">${formatCurrency(m.netRevenue)}</div>
+        <div class="kpi-sub">${m.totalDiscounts > 0 ? `After ${formatCurrency(m.totalDiscounts)} discounts` : "No discounts given"}</div>
+      </div>
+      <div class="kpi-card kpi-orders">
+        <div class="kpi-label">🧾 Total Orders</div>
+        <div class="kpi-value">${m.activeCount}</div>
+        <div class="kpi-sub">${m.takenCount} Taken • ${m.waitingCount} Waiting${m.canceledCount ? ` • ${m.canceledCount} Canceled` : ""}</div>
+      </div>
+      <div class="kpi-card kpi-aov">
+        <div class="kpi-label">🎯 Avg Bill Value</div>
+        <div class="kpi-value">${formatCurrency(m.aov)}</div>
+        <div class="kpi-sub">Per active order</div>
+      </div>
+      <div class="kpi-card kpi-cash">
+        <div class="kpi-label">💵 Cash Collected</div>
+        <div class="kpi-value">${formatCurrency(m.cashTotal)}</div>
+        <div class="kpi-sub">${cashPct}% of revenue</div>
+      </div>
+      <div class="kpi-card kpi-upi">
+        <div class="kpi-label">📱 UPI Collected</div>
+        <div class="kpi-value">${formatCurrency(m.upiTotal)}</div>
+        <div class="kpi-sub">${upiPct}% of revenue${m.splitCount ? ` (${m.splitCount} split)` : ""}</div>
+      </div>
+      <div class="kpi-card kpi-unpaid">
+        <div class="kpi-label">⏳ Pending Unpaid</div>
+        <div class="kpi-value">${formatCurrency(m.unpaidTotal)}</div>
+        <div class="kpi-sub">${m.unpaidCount} unpaid bill${m.unpaidCount === 1 ? "" : "s"}</div>
+      </div>
+    `;
+
+    const series = m.isSingleDay ? m.hourlyList : m.dailyList;
+    el.dashTrendTitle.textContent = m.isSingleDay ? "⏰ Hourly Sales Breakdown" : "📈 Daily Sales Trend";
+    el.dashTrendMeta.textContent = `${series.length} ${m.isSingleDay ? "active hours" : "days"}`;
+
+    if (series.length === 0) {
+      el.dashTrendChart.innerHTML = `<p style="margin:auto;color:var(--text-muted);font-size:0.84rem;">No sales data in selected period.</p>`;
+    } else {
+      const maxRev = Math.max(...series.map((s) => s.revenue), 1);
+      el.dashTrendChart.innerHTML = series
+        .map((s) => {
+          const pctH = Math.max(5, Math.round((s.revenue / maxRev) * 100));
+          return `
+            <div class="trend-col" title="${escapeHtml(s.label)}: ${formatCurrency(s.revenue)} (${s.orders} orders)">
+              <span class="trend-bar-val">${formatCurrency(s.revenue)}</span>
+              <div class="trend-bar" style="height:${pctH}%;"></div>
+              <span class="trend-bar-lbl">${escapeHtml(s.label)}</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    el.dashMixMeta.textContent = `${m.activeCount} active orders`;
+    const dineIn = m.channelMap["Dine-In"];
+    const takeaway = m.channelMap.Takeaway;
+    const delivery = m.channelMap.Delivery;
+    const chTotal = Math.max(1, m.netRevenue);
+
+    el.dashBreakdownPanel.innerHTML = `
+      <div>
+        <div class="mix-group-title">Payment Methods</div>
+        <div class="mix-row">
+          <div class="mix-row-top"><span>💵 Cash</span><span>${formatCurrency(m.cashTotal)} (${cashPct}%)</span></div>
+          <div class="mix-track"><div class="mix-fill cash" style="width:${cashPct}%;"></div></div>
+        </div>
+        <div class="mix-row">
+          <div class="mix-row-top"><span>📱 UPI</span><span>${formatCurrency(m.upiTotal)} (${upiPct}%)</span></div>
+          <div class="mix-track"><div class="mix-fill upi" style="width:${upiPct}%;"></div></div>
+        </div>
+        <div class="mix-row">
+          <div class="mix-row-top"><span>⏳ Pending Unpaid</span><span>${formatCurrency(m.unpaidTotal)} (${unpaidPct}%)</span></div>
+          <div class="mix-track"><div class="mix-fill pending" style="width:${unpaidPct}%;"></div></div>
+        </div>
+      </div>
+      <div>
+        <div class="mix-group-title">Order Channels</div>
+        <div class="mix-row">
+          <div class="mix-row-top"><span>🍽️ Dine-In (${dineIn.count})</span><span>${formatCurrency(dineIn.total)}</span></div>
+          <div class="mix-track"><div class="mix-fill dinein" style="width:${Math.round((dineIn.total / chTotal) * 100)}%;"></div></div>
+        </div>
+        <div class="mix-row">
+          <div class="mix-row-top"><span>🥡 Takeaway (${takeaway.count})</span><span>${formatCurrency(takeaway.total)}</span></div>
+          <div class="mix-track"><div class="mix-fill takeaway" style="width:${Math.round((takeaway.total / chTotal) * 100)}%;"></div></div>
+        </div>
+        <div class="mix-row">
+          <div class="mix-row-top"><span>🛵 Delivery (${delivery.count})</span><span>${formatCurrency(delivery.total)}</span></div>
+          <div class="mix-track"><div class="mix-fill delivery" style="width:${Math.round((delivery.total / chTotal) * 100)}%;"></div></div>
+        </div>
+      </div>
+    `;
+
+    const top10 = m.topItems.slice(0, 10);
+    el.dashItemsMeta.textContent = `${m.topItems.length} unique items sold`;
+    if (top10.length === 0) {
+      el.dashTopItems.innerHTML = `<p style="color:var(--text-muted);font-size:0.84rem;padding:18px 0;">No items sold in this period.</p>`;
+    } else {
+      el.dashTopItems.innerHTML = top10
+        .map((item, idx) => {
+          const share = m.netRevenue > 0 ? Math.round((item.revenue / m.netRevenue) * 100) : 0;
+          const rankClass = idx === 0 ? " top1" : idx === 1 ? " top2" : idx === 2 ? " top3" : "";
+          return `
+            <div class="top-item-row">
+              <span class="top-item-rank${rankClass}">${idx + 1}</span>
+              <div>
+                <div class="top-item-name">${escapeHtml(item.name)}</div>
+                <div class="top-item-sub">${escapeHtml(item.category)} • ${item.qty} sold</div>
+              </div>
+              <div class="top-item-rev">
+                <div>${formatCurrency(item.revenue)}</div>
+                <div class="top-item-sub">${share}% share</div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    const topCats = m.topCategories.slice(0, 6);
+    const catsHtml =
+      topCats.length === 0
+        ? `<p style="color:var(--text-muted);font-size:0.82rem;">No category sales yet.</p>`
+        : topCats
+            .map((c) => {
+              const pct = m.netRevenue > 0 ? Math.round((c.revenue / m.netRevenue) * 100) : 0;
+              return `
+                <div class="mix-row">
+                  <div class="mix-row-top"><span>${escapeHtml(c.category)} (${c.qty})</span><span>${formatCurrency(c.revenue)} (${pct}%)</span></div>
+                  <div class="mix-track"><div class="mix-fill" style="width:${pct}%;"></div></div>
+                </div>
+              `;
+            })
+            .join("");
+
+    const hoursHtml =
+      m.peakHours.length === 0
+        ? `<p style="color:var(--text-muted);font-size:0.82rem;">No hourly data yet.</p>`
+        : `<div class="peak-hours-grid">${m.peakHours
+            .map(
+              (h) => `
+              <div class="peak-hour-box">
+                <div class="peak-hour-time">⏰ ${escapeHtml(h.label)}</div>
+                <div class="peak-hour-val">${h.orders} orders • ${formatCurrency(h.revenue)}</div>
+              </div>
+            `
+            )
+            .join("")}</div>`;
+
+    el.dashCategoriesAndHours.innerHTML = `
+      <div>
+        <div class="mix-group-title">Top Categories</div>
+        ${catsHtml}
+      </div>
+      <div>
+        <div class="mix-group-title">Peak Rush Hours</div>
+        ${hoursHtml}
+      </div>
+    `;
+  }
+
+  function exportDashboardDailyExcel() {
+    const m = state.dashboard.metrics;
+    if (!m || m.dailyList.length === 0) {
+      showToast("No daily sales to export!");
+      return;
+    }
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["Date", "Active Orders", "Canceled", "Cash ₹", "UPI ₹", "Unpaid ₹", "Discount ₹", "Net Revenue ₹", "Avg Bill ₹"];
+    const rows = m.dailyList.map((d) =>
+      [
+        d.dateKey,
+        d.orders,
+        d.canceled,
+        d.cash,
+        d.upi,
+        d.unpaid,
+        d.discount,
+        d.revenue,
+        d.orders > 0 ? Math.round(d.revenue / d.orders) : 0
+      ]
+        .map(esc)
+        .join(",")
+    );
+    triggerCsvFileDownload(
+      "\uFEFF" + [headers.map(esc).join(","), ...rows].join("\n"),
+      `cravory-daily-sales-${state.dashboard.fromDate || "all"}-to-${state.dashboard.toDate || "now"}.csv`,
+      "Downloaded Daily Sales Excel!"
+    );
+  }
+
+  function exportDashboardItemsExcel() {
+    const m = state.dashboard.metrics;
+    if (!m || m.topItems.length === 0) {
+      showToast("No item sales to export!");
+      return;
+    }
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["Rank", "Item Name", "Category", "Qty Sold", "Revenue ₹", "Revenue Share %"];
+    const rows = m.topItems.map((it, idx) =>
+      [
+        idx + 1,
+        it.name,
+        it.category,
+        it.qty,
+        it.revenue,
+        m.netRevenue > 0 ? `${Math.round((it.revenue / m.netRevenue) * 100)}%` : "0%"
+      ]
+        .map(esc)
+        .join(",")
+    );
+    triggerCsvFileDownload(
+      "\uFEFF" + [headers.map(esc).join(","), ...rows].join("\n"),
+      `cravory-item-sales-${state.dashboard.fromDate || "all"}-to-${state.dashboard.toDate || "now"}.csv`,
+      "Downloaded Item Sales Excel!"
+    );
+  }
+
+  function buildDashboardSummaryText() {
+    const m = state.dashboard.metrics;
+    if (!m) return "";
+    const shop = state.settings.shopName || "CRAVORY CAFE";
+    const lines = [
+      `${shop} - SALES & ANALYTICS SUMMARY`,
+      `Period: ${state.dashboard.fromDate || "Start"} to ${state.dashboard.toDate || "Today"}`,
+      `Generated: ${formatTimestamp(new Date())}`,
+      `========================================`,
+      `Net Revenue: Rs.${m.netRevenue}`,
+      `Active Orders: ${m.activeCount} (Taken: ${m.takenCount}, Waiting: ${m.waitingCount}, Canceled: ${m.canceledCount})`,
+      `Avg Bill Value: Rs.${m.aov}`,
+      `Total Discounts: Rs.${m.totalDiscounts}`,
+      `Cash Collected: Rs.${m.cashTotal}`,
+      `UPI Collected: Rs.${m.upiTotal}`,
+      `Pending Unpaid: Rs.${m.unpaidTotal} (${m.unpaidCount} bills)`,
+      ``,
+      `TOP SELLING ITEMS:`
+    ];
+    m.topItems.slice(0, 10).forEach((it, idx) => {
+      lines.push(`${idx + 1}. ${it.name} (${it.qty} sold) - Rs.${it.revenue}`);
+    });
+    lines.push(`========================================`);
+    return lines.join("\n");
   }
 
   // --- Settings & Price Editor ---
@@ -3357,7 +3916,64 @@
       if (e.key === "Enter") submitRoleLogin();
     });
 
-    // History, Filter, Email & Password Delete
+    // History, Dashboard, Filter, Email & Password Delete
+    if (el.dashboardBtn) {
+      el.dashboardBtn.addEventListener("click", openDashboardModal);
+    }
+    if (el.dashRefreshBtn) {
+      el.dashRefreshBtn.addEventListener("click", loadDashboardData);
+    }
+    document.querySelectorAll("[data-dash-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => applyDashboardPreset(btn.dataset.dashPreset));
+    });
+    const onDashDateChange = () => {
+      document.querySelectorAll("[data-dash-preset]").forEach((b) => b.classList.remove("active"));
+      loadDashboardData();
+    };
+    if (el.dashFromDate) el.dashFromDate.addEventListener("change", onDashDateChange);
+    if (el.dashToDate) el.dashToDate.addEventListener("change", onDashDateChange);
+
+    if (el.dashExcelOrdersBtn) {
+      el.dashExcelOrdersBtn.addEventListener("click", () => {
+        if (!state.dashboard.orders.length) {
+          showToast("No orders in this period to export!");
+          return;
+        }
+        downloadOrdersCsv(
+          state.dashboard.orders,
+          `cravory-orders-${state.dashboard.fromDate || "all"}-to-${state.dashboard.toDate || "now"}`
+        );
+      });
+    }
+    if (el.dashExcelDailyBtn) {
+      el.dashExcelDailyBtn.addEventListener("click", exportDashboardDailyExcel);
+    }
+    if (el.dashExcelItemsBtn) {
+      el.dashExcelItemsBtn.addEventListener("click", exportDashboardItemsExcel);
+    }
+    if (el.dashPrintReportBtn) {
+      el.dashPrintReportBtn.addEventListener("click", () => {
+        const txt = buildDashboardSummaryText();
+        if (!txt) {
+          showToast("Load data first to print!");
+          return;
+        }
+        openReceiptForPrint(txt);
+      });
+    }
+    if (el.dashEmailReportBtn) {
+      el.dashEmailReportBtn.addEventListener("click", () => {
+        if (!state.dashboard.orders.length) {
+          showToast("No orders in this period to email!");
+          return;
+        }
+        requestEmailConfirmation(
+          state.dashboard.orders,
+          `SALES REPORT (${state.dashboard.fromDate || "All"} to ${state.dashboard.toDate || "Today"})`
+        );
+      });
+    }
+
     el.historyBtn.addEventListener("click", openHistoryModal);
     el.archiveBtn.addEventListener("click", openArchiveModal);
     el.openArchiveFromTodayBtn.addEventListener("click", () => {

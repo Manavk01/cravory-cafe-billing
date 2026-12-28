@@ -172,6 +172,29 @@ module.exports = async function handler(req, res) {
       const q = req.query || {};
       const mode = q.mode || "today";
 
+      if (mode === "analytics") {
+        const filterStr = buildFilterParams(q);
+        const batchSize = 1000;
+        const maxRows = 10000;
+        let offset = 0;
+        const allRows = [];
+
+        while (offset < maxRows) {
+          const path = `orders?select=*${filterStr ? `&${filterStr}` : ""}&order=timestamp_iso.asc&limit=${batchSize}&offset=${offset}`;
+          const { data: chunk } = await sbFetch(path);
+          if (!Array.isArray(chunk) || chunk.length === 0) break;
+          allRows.push(...chunk);
+          if (chunk.length < batchSize) break;
+          offset += batchSize;
+        }
+
+        return res.status(200).json({
+          ok: true,
+          configured: true,
+          orders: allRows.map(rowToOrder)
+        });
+      }
+
       if (mode === "archive") {
         const isExport = q.export === "1";
         const page = Math.max(1, parseInt(q.page, 10) || 1);
