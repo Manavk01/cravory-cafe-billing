@@ -1176,18 +1176,189 @@
     return found ? found.name : catId;
   }
 
+  const SEARCH_SYNONYM_MAP = {
+    panir: "paneer",
+    panner: "paneer",
+    paneer: "paneer",
+    cofe: "coffee",
+    cofee: "coffee",
+    kofe: "coffee",
+    koffee: "coffee",
+    capuchino: "cappucino",
+    capucino: "cappucino",
+    cappuchino: "cappucino",
+    cappuccino: "cappucino",
+    choc: "chocolate",
+    choco: "chocolate",
+    choclate: "chocolate",
+    chocklate: "chocolate",
+    choklet: "chocolate",
+    choklate: "chocolate",
+    maggi: "maggie",
+    maggie: "maggie",
+    magi: "maggie",
+    noodle: "maggie",
+    noodles: "maggie",
+    chiz: "cheese",
+    chese: "cheese",
+    cheeze: "cheese",
+    chesy: "cheesy",
+    sandwitch: "sandwich",
+    sanwich: "sandwich",
+    sendwich: "sandwich",
+    roll: "wraps",
+    rolls: "wraps",
+    frankie: "wraps",
+    rap: "wrap",
+    raps: "wraps",
+    mohito: "mojito",
+    mojto: "mojito",
+    piza: "pizza",
+    pizaa: "pizza",
+    brger: "burger",
+    burgr: "burger",
+    fry: "fries",
+    frech: "french",
+    periperi: "peri",
+    nutela: "nutella",
+    biskoff: "biscoff",
+    ferero: "ferrero",
+    avacado: "avocado",
+    avogado: "avocado",
+    hazlenut: "hazelnut",
+    heselnut: "hazelnut",
+    strawbery: "strawberry",
+    strabery: "strawberry",
+    strobery: "strawberry",
+    blubery: "blueberry",
+    bluberry: "blueberry",
+    watermelan: "watermelon",
+    macha: "matcha",
+    buba: "boba",
+    bubble: "boba",
+    tapioca: "boba",
+    frape: "frappe",
+    vafl: "waffles",
+    wafel: "waffles",
+    wafle: "waffles",
+    pankake: "pancakes",
+    browne: "brownie",
+    brauni: "brownie",
+    nachos: "breads",
+    nacho: "breads",
+    alu: "aloo",
+    potato: "aloo",
+    tikki: "aloo"
+  };
+
+  function normalizeSearchPhonetic(str) {
+    return String(str || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/ph/g, "f")
+      .replace(/ck/g, "k")
+      .replace(/qu/g, "k")
+      .replace(/w/g, "v")
+      .replace(/c([aouk])/g, "k$1")
+      .replace(/ch/g, "c")
+      .replace(/ee/g, "i")
+      .replace(/oo/g, "u")
+      .replace(/([a-z])\1+/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function boundedEditDistance(a, b, maxDist) {
+    const m = a.length;
+    const n = b.length;
+    if (Math.abs(m - n) > maxDist) return maxDist + 1;
+    let prev = new Array(n + 1);
+    let curr = new Array(n + 1);
+    for (let j = 0; j <= n; j += 1) prev[j] = j;
+    for (let i = 1; i <= m; i += 1) {
+      curr[0] = i;
+      let rowMin = curr[0];
+      for (let j = 1; j <= n; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        if (curr[j] < rowMin) rowMin = curr[j];
+      }
+      if (rowMin > maxDist) return maxDist + 1;
+      const tmp = prev;
+      prev = curr;
+      curr = tmp;
+    }
+    return prev[n];
+  }
+
+  function tokenMatchesSearchTarget(token, rawTarget, phoneticTarget, rawWords, phoneticWords) {
+    if (!token) return true;
+    if (rawTarget.includes(token)) return true;
+
+    const syn = SEARCH_SYNONYM_MAP[token];
+    if (syn && rawTarget.includes(syn)) return true;
+
+    const pToken = normalizeSearchPhonetic(token);
+    if (pToken.length >= 2 && phoneticTarget.includes(pToken)) return true;
+    if (syn) {
+      const pSyn = normalizeSearchPhonetic(syn);
+      if (pSyn && phoneticTarget.includes(pSyn)) return true;
+    }
+
+    if (token.length >= 4) {
+      const maxDist = token.length >= 6 ? 2 : 1;
+      for (let i = 0; i < rawWords.length; i += 1) {
+        const w = rawWords[i];
+        if (w.length >= 3 && boundedEditDistance(token, w, maxDist) <= maxDist) {
+          return true;
+        }
+        const pw = phoneticWords[i] || "";
+        if (pw.length >= 3 && pToken.length >= 3 && boundedEditDistance(pToken, pw, 1) <= 1) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function getFilteredMenu() {
     const q = state.searchQuery.trim().toLowerCase();
-    return state.menu.filter((item) => {
-      const catMatch =
-        Boolean(q) || state.activeCategory === "all" || item.category === state.activeCategory;
-      if (!catMatch) return false;
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        getCategoryName(item.category).toLowerCase().includes(q)
+    if (!q) {
+      return state.menu.filter(
+        (item) => state.activeCategory === "all" || item.category === state.activeCategory
       );
+    }
+
+    const tokens = q.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return state.menu;
+
+    const matched = [];
+    state.menu.forEach((item) => {
+      const catName = getCategoryName(item.category);
+      const variantsText = Array.isArray(item.variants)
+        ? item.variants.map((v) => (typeof v === "string" ? v : v.name)).join(" ")
+        : "";
+      const rawTarget = `${item.name} ${catName} ${variantsText}`.toLowerCase();
+
+      if (rawTarget.includes(q)) {
+        matched.push({ item, score: item.name.toLowerCase().startsWith(q) ? 0 : 1 });
+        return;
+      }
+
+      const phoneticTarget = normalizeSearchPhonetic(rawTarget);
+      const rawWords = rawTarget.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+      const phoneticWords = rawWords.map((w) => normalizeSearchPhonetic(w));
+
+      const allMatch = tokens.every((tok) =>
+        tokenMatchesSearchTarget(tok, rawTarget, phoneticTarget, rawWords, phoneticWords)
+      );
+      if (allMatch) {
+        matched.push({ item, score: 2 });
+      }
     });
+
+    matched.sort((a, b) => a.score - b.score);
+    return matched.map((m) => m.item);
   }
 
   function getItemCartQty(itemId) {
