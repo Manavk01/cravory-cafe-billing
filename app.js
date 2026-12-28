@@ -39,6 +39,7 @@
     heldOrders: loadHeldOrders(),
     orderSeq: loadOrderSeq(),
     historyFilter: "all",
+    printMode: "both",
     revealedStats: { sales: false, cash: false, upi: false },
     editingOrderId: null,
     editingOrderNumber: null,
@@ -161,7 +162,12 @@
     customQtyInput: document.getElementById("customQtyInput"),
     addCustomConfirmBtn: document.getElementById("addCustomConfirmBtn"),
     previewModal: document.getElementById("previewModal"),
+    printModeTabs: document.getElementById("printModeTabs"),
+    customerSlipBox: document.getElementById("customerSlipBox"),
     receiptPreviewText: document.getElementById("receiptPreviewText"),
+    slipCutDivider: document.getElementById("slipCutDivider"),
+    kotSlipBox: document.getElementById("kotSlipBox"),
+    kotPreviewText: document.getElementById("kotPreviewText"),
     printReceiptBtn: document.getElementById("printReceiptBtn"),
     previewSaveOrderBtn: document.getElementById("previewSaveOrderBtn"),
     historyModal: document.getElementById("historyModal"),
@@ -1625,9 +1631,66 @@
     };
   }
 
-  function openReceiptForPrint(text) {
+  function formatKotText(bill) {
+    const lines = [];
+    lines.push(`*** KITCHEN ORDER (KOT) ***`);
+    lines.push(`==============================`);
+    lines.push(`BILL NO: #${bill.orderNumber}   [${String(bill.orderType || "Dine-In").toUpperCase()}]`);
+    lines.push(`Time: ${bill.timestampText}`);
+    if (bill.customerName) lines.push(`Table / Name: ${bill.customerName}`);
+    lines.push(`------------------------------`);
+    (bill.items || []).forEach((item) => {
+      const label = item.variantLabel ? ` (${item.variantLabel})` : "";
+      lines.push(`${item.qty}x ${item.name}${label}`);
+    });
+    lines.push(`------------------------------`);
+    if (bill.notes) {
+      lines.push(`*** NOTE: ${String(bill.notes).toUpperCase()} ***`);
+    } else {
+      lines.push(`Total Items: ${bill.totalQty}`);
+    }
+    lines.push(`==============================`);
+    return lines.join("\n");
+  }
+
+  function applyPrintModeVisibility(hasKot = true) {
+    if (!hasKot) {
+      if (el.printModeTabs) el.printModeTabs.classList.add("hidden");
+      if (el.customerSlipBox) {
+        el.customerSlipBox.classList.remove("hidden", "print-split-break");
+      }
+      if (el.slipCutDivider) el.slipCutDivider.classList.add("hidden");
+      if (el.kotSlipBox) el.kotSlipBox.classList.add("hidden");
+      return;
+    }
+
+    if (el.printModeTabs) el.printModeTabs.classList.remove("hidden");
+    document.querySelectorAll("[data-print-mode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.printMode === state.printMode);
+    });
+
+    const showCust = state.printMode === "both" || state.printMode === "customer";
+    const showKot = state.printMode === "both" || state.printMode === "kot";
+    const showCut = state.printMode === "both";
+
+    if (el.customerSlipBox) {
+      el.customerSlipBox.classList.toggle("hidden", !showCust);
+      el.customerSlipBox.classList.toggle("print-split-break", showCut);
+    }
+    if (el.slipCutDivider) el.slipCutDivider.classList.toggle("hidden", !showCut);
+    if (el.kotSlipBox) el.kotSlipBox.classList.toggle("hidden", !showKot);
+  }
+
+  function openReceiptForPrint(text, billObj = null, showSaveBtn = false) {
     el.receiptPreviewText.textContent = text;
-    el.previewSaveOrderBtn.classList.add("hidden");
+    if (billObj && el.kotPreviewText) {
+      el.kotPreviewText.textContent = formatKotText(billObj);
+      applyPrintModeVisibility(true);
+    } else {
+      if (el.kotPreviewText) el.kotPreviewText.textContent = "";
+      applyPrintModeVisibility(false);
+    }
+    el.previewSaveOrderBtn.classList.toggle("hidden", !showSaveBtn);
     el.previewModal.classList.remove("hidden");
   }
 
@@ -1669,6 +1732,8 @@
       lines.push(`Payment Mode: ${bill.paymentMode}`);
     }
     if (bill.notes) lines.push(`Note: ${bill.notes}`);
+    lines.push(`------------------------------`);
+    lines.push(`Thank You! Visit Again!`);
     lines.push(`==============================`);
     return lines.join("\n");
   }
@@ -2481,7 +2546,7 @@
       });
     }
     card.querySelector("[data-print]").addEventListener("click", () => {
-      openReceiptForPrint(formatBillText(ord));
+      openReceiptForPrint(formatBillText(ord), ord, false);
     });
     card.querySelector("[data-copy]").addEventListener("click", () => {
       copyToClipboard(formatBillText(ord));
@@ -3830,9 +3895,14 @@
         ? state.orders.find((o) => o.orderNumber === state.editingOrderNumber)
         : null;
       const bill = buildBillData(new Date(), existing);
-      el.receiptPreviewText.textContent = formatBillText(bill);
-      el.previewSaveOrderBtn.classList.remove("hidden");
-      el.previewModal.classList.remove("hidden");
+      openReceiptForPrint(formatBillText(bill), bill, true);
+    });
+
+    document.querySelectorAll("[data-print-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.printMode = btn.dataset.printMode || "both";
+        applyPrintModeVisibility(true);
+      });
     });
 
     el.cancelEditBtn.addEventListener("click", () => {
@@ -4096,7 +4166,7 @@
 
     el.detailPrintBtn.addEventListener("click", () => {
       if (!state.activeDetailOrder) return;
-      openReceiptForPrint(formatBillText(state.activeDetailOrder));
+      openReceiptForPrint(formatBillText(state.activeDetailOrder), state.activeDetailOrder, false);
     });
     el.detailCopyBtn.addEventListener("click", () => {
       if (!state.activeDetailOrder) return;
