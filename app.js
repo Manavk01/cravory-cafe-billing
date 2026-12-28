@@ -20,12 +20,28 @@
   const DEFAULT_DELETE_PASSWORD = "1234";
   const DEFAULT_WORKER_PASSWORD = "0000";
 
+  const MENU_STOCK_SEED_VERSION = 2;
+
   const INVENTORY_RULE_LABELS = {
     manual: "Manual update only",
     boba_reg: "Auto -1 per Regular Boba",
     boba_lrg: "Auto -1 per Large Boba",
     boba_any: "Auto -1 per Any Boba Drink",
     cold_drinks: "Auto -1 per Cold Coffee / Shake / Cooler",
+    cold_drinks_reg: "Auto -1 per Reg Cold Coffee / Shake / Cooler / Mojito",
+    cold_drinks_lrg: "Auto -1 per Large Cold Coffee / Shake / Cooler",
+    cold_drinks_any: "Auto -1 per Any Cold Drink / Shake / Mojito",
+    hot_drinks: "Auto -1 per Hot Coffee / Hot Chocolate",
+    wraps_main: "Auto -1 per Veggie / Aloo / Paneer Wrap",
+    wraps_special: "Auto -1 per Spinach / Beetroot / Multigrain Wrap",
+    pizza_items: "Auto -1 per Pizza",
+    pizza_takeaway: "Auto -1 per Takeaway / Delivery Pizza",
+    burger_buns: "Auto -1 per Burger",
+    burger_veg: "Auto -1 per Veg / Deluxe / Mexican / Avocado Burger",
+    cheese_slices: "Auto -1 per Extra Cheese Slice",
+    fries_items: "Auto -1 per Fries Dish",
+    maggie_packs: "Auto -1 per Maggi Dish",
+    brownie_pieces: "Auto -1 per Brownie Dessert",
     food_takeaway: "Auto -1 per Takeaway / Delivery Food"
   };
 
@@ -33,11 +49,31 @@
     { id: "stk-boba-reg", name: "Boba Cups (Regular)", qty: 80, unit: "pcs", minAlert: 25, rule: "boba_reg" },
     { id: "stk-boba-lrg", name: "Boba Cups (Large)", qty: 60, unit: "pcs", minAlert: 20, rule: "boba_lrg" },
     { id: "stk-boba-straw", name: "Fat Boba Straws", qty: 120, unit: "pcs", minAlert: 35, rule: "boba_any" },
-    { id: "stk-cold-cup", name: "Cold Coffee / Shake Cups", qty: 90, unit: "pcs", minAlert: 25, rule: "cold_drinks" },
-    { id: "stk-takeaway-box", name: "Takeaway Food Boxes", qty: 50, unit: "pcs", minAlert: 15, rule: "food_takeaway" },
+    { id: "stk-cold-reg", name: "Cold Cups (Reg — Frappe/Shake/Mojito)", qty: 80, unit: "pcs", minAlert: 25, rule: "cold_drinks_reg" },
+    { id: "stk-cold-lrg", name: "Cold Cups (Large — Frappe/Shake/Cooler)", qty: 60, unit: "pcs", minAlert: 20, rule: "cold_drinks_lrg" },
+    { id: "stk-cold-straw", name: "Regular Straws & Cold Lids", qty: 140, unit: "pcs", minAlert: 40, rule: "cold_drinks_any" },
+    { id: "stk-hot-cup", name: "Hot Paper Cups & Lids (Coffee/Cocoa)", qty: 80, unit: "pcs", minAlert: 25, rule: "hot_drinks" },
+    { id: "stk-wrap-classic", name: "Tortilla Wraps (Classic)", qty: 30, unit: "pcs", minAlert: 10, rule: "wraps_main" },
+    { id: "stk-wrap-special", name: "Specialty Wraps (Spinach/Beet/Multigrain)", qty: 24, unit: "pcs", minAlert: 8, rule: "wraps_special" },
+    { id: "stk-pizza-base", name: "Pizza Bases", qty: 30, unit: "pcs", minAlert: 10, rule: "pizza_items" },
+    { id: "stk-pizza-box", name: "Pizza Boxes (Takeaway / Delivery)", qty: 25, unit: "pcs", minAlert: 8, rule: "pizza_takeaway" },
+    { id: "stk-burger-bun", name: "Burger Buns", qty: 36, unit: "pcs", minAlert: 12, rule: "burger_buns" },
+    { id: "stk-veg-patty", name: "Veg & Aloo Burger Patties", qty: 30, unit: "pcs", minAlert: 10, rule: "burger_veg" },
+    { id: "stk-cheese-slice", name: "Burger Cheese Slices", qty: 40, unit: "pcs", minAlert: 12, rule: "cheese_slices" },
+    { id: "stk-fries-boat", name: "Fries Serving Boats / Boxes", qty: 60, unit: "pcs", minAlert: 15, rule: "fries_items" },
+    { id: "stk-maggie-pack", name: "Maggi Noodle Packs", qty: 48, unit: "pkts", minAlert: 12, rule: "maggie_packs" },
+    { id: "stk-brownie-pc", name: "Chocolate Brownies (Pieces)", qty: 20, unit: "pcs", minAlert: 6, rule: "brownie_pieces" },
+    { id: "stk-takeaway-box", name: "Takeaway Food Boxes & Containers", qty: 50, unit: "pcs", minAlert: 15, rule: "food_takeaway" },
     { id: "stk-boba-pearls", name: "Tapioca Pearls / Popping Boba", qty: 6, unit: "pkts", minAlert: 2, rule: "manual" },
-    { id: "stk-matcha", name: "Matcha / Flavored Powders", qty: 4, unit: "pkts", minAlert: 1, rule: "manual" },
-    { id: "stk-milk", name: "Milk & Dairy Stock", qty: 12, unit: "L", minAlert: 4, rule: "manual" }
+    { id: "stk-matcha", name: "Matcha, Taro & Boba Powders", qty: 4, unit: "pkts", minAlert: 1, rule: "manual" },
+    { id: "stk-coffee-beans", name: "Coffee Beans / Espresso & Cocoa", qty: 4, unit: "pkts", minAlert: 1, rule: "manual" },
+    { id: "stk-milk", name: "Milk & Dairy Stock", qty: 12, unit: "L", minAlert: 4, rule: "manual" },
+    { id: "stk-ice-cream", name: "Ice Cream Tubs (Shakes/Brownie/Waffles)", qty: 4, unit: "tubs", minAlert: 1, rule: "manual" },
+    { id: "stk-cheese-paneer", name: "Mozzarella Cheese & Paneer Blocks", qty: 5, unit: "pkts", minAlert: 2, rule: "manual" },
+    { id: "stk-bread-nachos", name: "Sandwich Bread, Garlic Loaves & Nachos", qty: 6, unit: "pkts", minAlert: 2, rule: "manual" },
+    { id: "stk-pasta-waffle", name: "Pasta, Sauces & Waffle/Pancake Mix", qty: 5, unit: "pkts", minAlert: 2, rule: "manual" },
+    { id: "stk-fries-spreads", name: "Fries Bags, Nutella/Biscoff & Syrups", qty: 6, unit: "pkts", minAlert: 2, rule: "manual" },
+    { id: "stk-tissues", name: "Tissue Napkins & Wooden Forks/Spoons", qty: 8, unit: "pkts", minAlert: 2, rule: "manual" }
   ];
 
   // Application State
@@ -824,15 +860,23 @@
         }
 
         if (data.settings && typeof data.settings === "object") {
+          const remoteSeedVer = Number(data.settings.stockVersion) || 1;
+          const remoteInv = Array.isArray(data.settings.inventory)
+            ? normalizeInventoryList(data.settings.inventory)
+            : normalizeInventoryList(state.settings.inventory);
+          const mergedRemoteInv =
+            remoteSeedVer < MENU_STOCK_SEED_VERSION
+              ? mergeMissingInventoryDefaults(remoteInv)
+              : remoteInv;
+
           state.settings = {
             shopName: data.settings.shopName || state.settings.shopName || window.CRAVORY_CONFIG.shopName,
             ownerEmail: data.settings.ownerEmail ?? state.settings.ownerEmail ?? "",
             web3formsKey: data.settings.web3formsKey ?? state.settings.web3formsKey ?? "",
             deletePassword: data.settings.deletePassword || state.settings.deletePassword || DEFAULT_DELETE_PASSWORD,
             workerPassword: data.settings.workerPassword || state.settings.workerPassword || DEFAULT_WORKER_PASSWORD,
-            inventory: Array.isArray(data.settings.inventory)
-              ? normalizeInventoryList(data.settings.inventory)
-              : normalizeInventoryList(state.settings.inventory)
+            stockVersion: MENU_STOCK_SEED_VERSION,
+            inventory: mergedRemoteInv
           };
           localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
           updateLowStockBadges();
@@ -927,19 +971,36 @@
       }));
   }
 
+  function mergeMissingInventoryDefaults(existingList) {
+    const list = normalizeInventoryList(existingList);
+    const seenIds = new Set(list.map((i) => i.id));
+    const seenNames = new Set(list.map((i) => i.name.toLowerCase()));
+    DEFAULT_INVENTORY_ITEMS.forEach((def) => {
+      if (!seenIds.has(def.id) && !seenNames.has(def.name.toLowerCase())) {
+        list.push({ ...def });
+      }
+    });
+    return list;
+  }
+
   function loadSettings() {
     try {
       const saved =
         JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS)) ||
         JSON.parse(localStorage.getItem(STORAGE_KEYS.LEGACY_SETTINGS));
       if (saved) {
+        const savedVer = Number(saved.stockVersion) || 1;
+        const baseInv = normalizeInventoryList(saved.inventory);
+        const finalInv =
+          savedVer < MENU_STOCK_SEED_VERSION ? mergeMissingInventoryDefaults(baseInv) : baseInv;
         return {
           shopName: saved.shopName || window.CRAVORY_CONFIG.shopName,
           ownerEmail: saved.ownerEmail || "",
           web3formsKey: saved.web3formsKey || "",
           deletePassword: saved.deletePassword || DEFAULT_DELETE_PASSWORD,
           workerPassword: saved.workerPassword || DEFAULT_WORKER_PASSWORD,
-          inventory: normalizeInventoryList(saved.inventory)
+          stockVersion: MENU_STOCK_SEED_VERSION,
+          inventory: finalInv
         };
       }
     } catch (_) {}
@@ -949,6 +1010,7 @@
       web3formsKey: "",
       deletePassword: DEFAULT_DELETE_PASSWORD,
       workerPassword: DEFAULT_WORKER_PASSWORD,
+      stockVersion: MENU_STOCK_SEED_VERSION,
       inventory: normalizeInventoryList(null)
     };
   }
@@ -3249,6 +3311,7 @@
   }
 
   function persistInventoryChange() {
+    state.settings.stockVersion = MENU_STOCK_SEED_VERSION;
     state.settings.inventory = normalizeInventoryList(state.settings.inventory);
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
     updateLowStockBadges();
@@ -3266,29 +3329,116 @@
 
     const menuCatMap = new Map(state.menu.map((m) => [m.id, m.category]));
     const coldDrinkCats = new Set(["cold-coffee", "mojitos", "coolers", "exotic-shake", "classic-shake"]);
+    const hotDrinkCats = new Set(["hot-coffee", "hot-chocolate"]);
     const foodCats = new Set(["sandwich", "wraps", "pizza", "burger", "fries", "breads", "pasta", "maggie", "desserts"]);
     const isTakeawayOrDelivery = bill.orderType === "Takeaway" || bill.orderType === "Delivery";
 
-    let regBobaCount = 0;
-    let lrgBobaCount = 0;
-    let anyBobaCount = 0;
-    let coldDrinkCount = 0;
-    let foodTakeawayCount = 0;
+    const counts = {
+      boba_reg: 0,
+      boba_lrg: 0,
+      boba_any: 0,
+      cold_drinks: 0,
+      cold_drinks_reg: 0,
+      cold_drinks_lrg: 0,
+      cold_drinks_any: 0,
+      hot_drinks: 0,
+      wraps_main: 0,
+      wraps_special: 0,
+      pizza_items: 0,
+      pizza_takeaway: 0,
+      burger_buns: 0,
+      burger_veg: 0,
+      cheese_slices: 0,
+      fries_items: 0,
+      maggie_packs: 0,
+      brownie_pieces: 0,
+      food_takeaway: 0
+    };
 
     bill.items.forEach((it) => {
       const qty = Math.max(0, Number(it.qty) || 0);
       if (!qty) return;
-      const cat = menuCatMap.get(it.itemId) || "";
+      const itemId = String(it.itemId || "");
+      const cat = menuCatMap.get(itemId) || "";
       const vLabel = String(it.variantLabel || "").toLowerCase();
+      const nameLower = String(it.name || "").toLowerCase();
 
       if (cat === "boba") {
-        anyBobaCount += qty;
-        if (vLabel.includes("large")) lrgBobaCount += qty;
-        else regBobaCount += qty;
-      } else if (coldDrinkCats.has(cat)) {
-        coldDrinkCount += qty;
-      } else if (isTakeawayOrDelivery && foodCats.has(cat)) {
-        foodTakeawayCount += qty;
+        counts.boba_any += qty;
+        if (vLabel.includes("large")) counts.boba_lrg += qty;
+        else counts.boba_reg += qty;
+        return;
+      }
+
+      if (coldDrinkCats.has(cat)) {
+        counts.cold_drinks += qty;
+        counts.cold_drinks_any += qty;
+        if (vLabel.includes("large")) counts.cold_drinks_lrg += qty;
+        else counts.cold_drinks_reg += qty;
+        return;
+      }
+
+      if (hotDrinkCats.has(cat)) {
+        counts.hot_drinks += qty;
+        return;
+      }
+
+      if (cat === "wraps") {
+        if (itemId === "wr-4" || itemId === "wr-5" || itemId === "wr-6" || /spinach|multigrain|beetroot/.test(nameLower)) {
+          counts.wraps_special += qty;
+        } else {
+          counts.wraps_main += qty;
+          if (isTakeawayOrDelivery) counts.food_takeaway += qty;
+        }
+        return;
+      }
+
+      if (cat === "pizza") {
+        counts.pizza_items += qty;
+        if (isTakeawayOrDelivery) counts.pizza_takeaway += qty;
+        return;
+      }
+
+      if (cat === "burger") {
+        if (itemId === "bg-3" || nameLower.includes("extra cheese slice")) {
+          counts.cheese_slices += qty;
+        } else {
+          counts.burger_buns += qty;
+          if (itemId !== "bg-2" && !nameLower.includes("paneer")) {
+            counts.burger_veg += qty;
+          }
+          if (vLabel.includes("cheese slice")) {
+            counts.cheese_slices += qty;
+          }
+          if (isTakeawayOrDelivery) counts.food_takeaway += qty;
+        }
+        return;
+      }
+
+      if (cat === "fries") {
+        if (itemId !== "fr-5" && !nameLower.includes("extra dip")) {
+          counts.fries_items += qty;
+          if (isTakeawayOrDelivery) counts.food_takeaway += qty;
+        }
+        return;
+      }
+
+      if (cat === "maggie") {
+        counts.maggie_packs += qty;
+        if (isTakeawayOrDelivery) counts.food_takeaway += qty;
+        return;
+      }
+
+      if (cat === "desserts") {
+        if (itemId === "ds-1" || itemId === "ds-2" || itemId === "ds-4" || nameLower.includes("brownie")) {
+          counts.brownie_pieces += qty;
+        }
+        if (isTakeawayOrDelivery) counts.food_takeaway += qty;
+        return;
+      }
+
+      if (isTakeawayOrDelivery && foodCats.has(cat)) {
+        counts.food_takeaway += qty;
       }
     });
 
@@ -3296,13 +3446,7 @@
     const newlyLow = [];
 
     inv.forEach((item) => {
-      let deduct = 0;
-      if (item.rule === "boba_reg") deduct = regBobaCount;
-      else if (item.rule === "boba_lrg") deduct = lrgBobaCount;
-      else if (item.rule === "boba_any") deduct = anyBobaCount;
-      else if (item.rule === "cold_drinks") deduct = coldDrinkCount;
-      else if (item.rule === "food_takeaway") deduct = foodTakeawayCount;
-
+      const deduct = counts[item.rule] || 0;
       if (deduct > 0 && item.qty > 0) {
         const wasAboveMin = item.qty > item.minAlert;
         item.qty = Math.max(0, item.qty - deduct);
@@ -3997,6 +4141,7 @@
       web3formsKey,
       deletePassword: nextPassword,
       workerPassword: nextWorkerPassword,
+      stockVersion: MENU_STOCK_SEED_VERSION,
       inventory: normalizeInventoryList(state.settings.inventory)
     };
     localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
