@@ -58,6 +58,10 @@
         <span>⚙️</span>
         <span class="btn-label">Menu / Setup</span>
       </button>
+      <button id="lockAdminBtn" class="btn btn-lock-admin admin-only" type="button" title="Lock Admin &amp; switch immediately to Worker mode (auto-locks after 5 min idle)">
+        <span>🔒</span>
+        <span class="btn-label">Lock</span>
+      </button>
       <button id="logoutRoleBtn" class="btn btn-role-badge" type="button" title="Switch / Logout User">
         <span id="roleBadgeIcon">👷</span>
         <span id="roleBadgeText">Worker</span>
@@ -485,6 +489,9 @@
           </div>
         </div>
 
+        <!-- Today vs Same Day Last Week Comparison -->
+        <div id="dashWeeklyCompareBanner" class="dash-weekly-banner hidden"></div>
+
         <!-- 6 Modern KPI Cards -->
         <div id="dashKpiGrid" class="dash-kpi-grid"></div>
 
@@ -619,6 +626,26 @@
       <div class="modal-footer">
         <button class="btn btn-outline close-modal" data-close="confirmEmailModal" type="button">Cancel</button>
         <button id="confirmEmailBtn" class="btn btn-primary" type="button">📧 Yes, Send Email</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unsynced Offline Warning Modal Before Logout -->
+  <div id="unsyncedLogoutModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="unsyncedLogoutTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="unsyncedLogoutTitle">⚠️ Unsynced Offline Orders!</h3>
+          <p class="modal-sub">Pending cloud upload detected</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="unsyncedLogoutModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="unsyncedLogoutText" style="font-size:0.9rem;color:var(--text);line-height:1.55;"></p>
+      </div>
+      <div class="modal-footer" style="flex-wrap:wrap;gap:8px;">
+        <button id="unsyncedRetrySyncBtn" class="btn btn-primary" type="button">🔄 Retry Sync Now</button>
+        <button id="unsyncedProceedLogoutBtn" class="btn btn-outline" type="button">Logout Anyway</button>
       </div>
     </div>
   </div>

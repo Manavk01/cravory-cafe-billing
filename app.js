@@ -19,6 +19,7 @@
 
   const DEFAULT_DELETE_PASSWORD = "1234";
   const DEFAULT_WORKER_PASSWORD = "0000";
+  const ADMIN_IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes inactivity auto-locks Admin -> Worker
 
   const MENU_STOCK_SEED_VERSION = 2;
 
@@ -81,6 +82,7 @@
     settings: loadSettings(),
     menu: buildMenuWithOverrides(),
     loggedRole: sessionStorage.getItem(SESSION_KEYS.ROLE) || null, // 'worker' | 'admin' | null
+    lastAdminActivityAt: Date.now(),
     selectedLoginRole: "worker",
     activeCategory: "all",
     searchQuery: "",
@@ -131,6 +133,7 @@
       toDate: "",
       orders: [],
       metrics: null,
+      weeklyComparison: null,
       loading: false
     }
   };
@@ -195,6 +198,7 @@
     dashAnalyticsView: document.getElementById("dashAnalyticsView"),
     dashStockView: document.getElementById("dashStockView"),
     dashLowStockBanner: document.getElementById("dashLowStockBanner"),
+    dashWeeklyCompareBanner: document.getElementById("dashWeeklyCompareBanner"),
     stockAddForm: document.getElementById("stockAddForm"),
     stockNewName: document.getElementById("stockNewName"),
     stockNewQty: document.getElementById("stockNewQty"),
@@ -285,6 +289,10 @@
     confirmCancelModal: document.getElementById("confirmCancelModal"),
     confirmCancelText: document.getElementById("confirmCancelText"),
     confirmCancelBtn: document.getElementById("confirmCancelBtn"),
+    unsyncedLogoutModal: document.getElementById("unsyncedLogoutModal"),
+    unsyncedLogoutText: document.getElementById("unsyncedLogoutText"),
+    unsyncedRetrySyncBtn: document.getElementById("unsyncedRetrySyncBtn"),
+    unsyncedProceedLogoutBtn: document.getElementById("unsyncedProceedLogoutBtn"),
     confirmEmailModal: document.getElementById("confirmEmailModal"),
     confirmEmailText: document.getElementById("confirmEmailText"),
     confirmEmailBtn: document.getElementById("confirmEmailBtn"),
@@ -302,6 +310,7 @@
     currentPasswordSetting: document.getElementById("currentPasswordSetting"),
     newPasswordSetting: document.getElementById("newPasswordSetting"),
     workerPasswordSetting: document.getElementById("workerPasswordSetting"),
+    lockAdminBtn: document.getElementById("lockAdminBtn"),
     logoutRoleBtn: document.getElementById("logoutRoleBtn"),
     roleBadgeIcon: document.getElementById("roleBadgeIcon"),
     roleBadgeText: document.getElementById("roleBadgeText"),
@@ -460,23 +469,78 @@
     }
 
     state.loggedRole = role;
+    state.lastAdminActivityAt = Date.now();
     sessionStorage.setItem(SESSION_KEYS.ROLE, role);
     el.loginModal.classList.add("hidden");
     applyLoggedRoleUI();
     showToast(
       role === "admin"
-        ? "👑 Logged in as Admin (Full Access)"
+        ? "👑 Logged in as Admin (auto-locks to Worker after 5 min idle)"
         : "👷 Logged in as Worker"
     );
   }
 
-  function logoutCurrentRole() {
+  function touchAdminActivity() {
+    if (state.loggedRole === "admin") {
+      state.lastAdminActivityAt = Date.now();
+    }
+  }
+
+  function lockAdminToWorker(isAuto = false) {
+    if (state.loggedRole !== "admin") return;
+    state.loggedRole = "worker";
+    sessionStorage.setItem(SESSION_KEYS.ROLE, "worker");
+    [
+      el.dashboardModal,
+      el.settingsModal,
+      el.archiveModal,
+      el.confirmEmailModal,
+      el.passwordModal
+    ].forEach((m) => {
+      if (m) m.classList.add("hidden");
+    });
+    applyLoggedRoleUI();
+    showToast(
+      isAuto
+        ? "🔒 Admin auto-locked after 5 mins idle — switched to Worker mode"
+        : "🔒 Locked back to Worker mode"
+    );
+  }
+
+  function performLogoutToLogin() {
     state.loggedRole = null;
     sessionStorage.removeItem(SESSION_KEYS.ROLE);
-    el.settingsModal.classList.add("hidden");
-    el.archiveModal.classList.add("hidden");
+    [
+      el.dashboardModal,
+      el.settingsModal,
+      el.archiveModal,
+      el.confirmEmailModal,
+      el.passwordModal,
+      el.unsyncedLogoutModal
+    ].forEach((m) => {
+      if (m) m.classList.add("hidden");
+    });
     applyLoggedRoleUI();
     openLoginModal("worker");
+  }
+
+  function logoutCurrentRole() {
+    const pendingCount = state.offlineQueue.length;
+    if (pendingCount > 0 && el.unsyncedLogoutModal) {
+      el.unsyncedLogoutText.innerHTML =
+        `⚠️ <strong>${pendingCount} offline order${pendingCount === 1 ? "" : "s"} / change${
+          pendingCount === 1 ? "" : "s"
+        }</strong> saved on this device and NOT synced to Cloud DB yet.<br><br>Connect Wi-Fi for 5 seconds and tap <strong>Retry Sync Now</strong> before closing the app or logging out.`;
+      if (el.unsyncedRetrySyncBtn) {
+        el.unsyncedRetrySyncBtn.disabled = false;
+        el.unsyncedRetrySyncBtn.textContent = navigator.onLine
+          ? "🔄 Retry Sync Now"
+          : "📶 Retry Sync (Offline)";
+      }
+      el.unsyncedLogoutModal.classList.remove("hidden");
+      return;
+    }
+    performLogoutToLogin();
   }
 
   // --- Storage Usage Monitor & Alert ---
@@ -1143,6 +1207,12 @@
       }
       if (now.getSeconds() % 10 === 0) {
         refreshWaitingElapsedBadges();
+      }
+      if (
+        state.loggedRole === "admin" &&
+        Date.now() - state.lastAdminActivityAt >= ADMIN_IDLE_TIMEOUT_MS
+      ) {
+        lockAdminToWorker(true);
       }
     };
     tick();
@@ -3825,7 +3895,118 @@
     state.dashboard.orders = fetchedOrders;
     state.dashboard.loading = false;
     state.dashboard.metrics = computeDashboardMetrics(fetchedOrders, from && to && from === to);
+    state.dashboard.weeklyComparison = await computeTodayVsLastWeekComparison(
+      fetchedOrders,
+      from,
+      to,
+      isRemote
+    );
     renderDashboardUI(isRemote);
+  }
+
+  function summarizeDayOrders(list) {
+    const active = (list || []).filter((o) => o && o.paymentMode !== "Canceled");
+    return {
+      revenue: active.reduce((sum, o) => sum + (Number(o.total) || 0), 0),
+      count: active.length
+    };
+  }
+
+  function filterOrdersByLocalDateKey(orders, dateKey) {
+    return (orders || []).filter((o) => {
+      const d = o.timestampIso ? new Date(o.timestampIso) : new Date();
+      return !Number.isNaN(d.getTime()) && formatDateInputValue(d) === dateKey;
+    });
+  }
+
+  async function fetchRemoteDayOrders(dateKey) {
+    const { startIso, endIso } = getDayRangeIso(dateKey, dateKey);
+    const qs = new URLSearchParams({ mode: "analytics", startIso, endIso });
+    const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.ok && Array.isArray(data.orders) ? data.orders : null;
+  }
+
+  async function computeTodayVsLastWeekComparison(fetchedOrders, fromDate, toDate, isRemote) {
+    const now = new Date();
+    const lastWeekDate = new Date(now);
+    lastWeekDate.setDate(now.getDate() - 7);
+
+    const todayKey = formatDateInputValue(now);
+    const lastWeekKey = formatDateInputValue(lastWeekDate);
+    const dayName = now.toLocaleDateString("en-IN", { weekday: "short" });
+    const lastWeekShortDate = lastWeekDate.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short"
+    });
+
+    let todayList = state.orders.filter(isOrderToday);
+    if (isRemote && fromDate && toDate && fromDate <= todayKey && toDate >= todayKey) {
+      todayList = filterOrdersByLocalDateKey(fetchedOrders, todayKey);
+    }
+
+    let lastWeekList = filterOrdersByLocalDateKey(state.orders, lastWeekKey);
+    if (fromDate && toDate && fromDate <= lastWeekKey && toDate >= lastWeekKey) {
+      lastWeekList = filterOrdersByLocalDateKey(fetchedOrders, lastWeekKey);
+    } else if (state.dbConnected && navigator.onLine) {
+      try {
+        const remotePrev = await fetchRemoteDayOrders(lastWeekKey);
+        if (Array.isArray(remotePrev)) lastWeekList = remotePrev;
+      } catch (_) {}
+    }
+
+    const todayStats = summarizeDayOrders(todayList);
+    const lastWeekStats = summarizeDayOrders(lastWeekList);
+
+    return {
+      dayName,
+      lastWeekShortDate,
+      todayRev: todayStats.revenue,
+      todayCount: todayStats.count,
+      lastWeekRev: lastWeekStats.revenue,
+      lastWeekCount: lastWeekStats.count
+    };
+  }
+
+  function renderWeeklyComparisonBanner() {
+    if (!el.dashWeeklyCompareBanner) return;
+    const w = state.dashboard.weeklyComparison;
+    if (!w) {
+      el.dashWeeklyCompareBanner.classList.add("hidden");
+      return;
+    }
+
+    const diff = w.todayRev - w.lastWeekRev;
+    let badgeClass = "flat";
+    let badgeText = "Same as last week";
+    if (w.lastWeekRev === 0 && w.todayRev > 0) {
+      badgeClass = "up";
+      badgeText = `↑ +${formatCurrency(w.todayRev)} vs ₹0 last ${w.dayName}`;
+    } else if (w.lastWeekRev > 0) {
+      const pct = Math.round((diff / w.lastWeekRev) * 100);
+      if (diff > 0) {
+        badgeClass = "up";
+        badgeText = `+${pct}% (+${formatCurrency(diff)}) ↑ Ahead of last ${w.dayName}`;
+      } else if (diff < 0) {
+        badgeClass = "down";
+        badgeText = `${pct}% (-${formatCurrency(Math.abs(diff))}) ↓ Behind last ${w.dayName}`;
+      }
+    }
+
+    el.dashWeeklyCompareBanner.classList.remove("hidden");
+    el.dashWeeklyCompareBanner.innerHTML = `
+      <div class="weekly-comp-left">
+        <span class="weekly-comp-metric">📅 Today (${escapeHtml(w.dayName)}): <strong>${formatCurrency(
+      w.todayRev
+    )}</strong> (${w.todayCount} bills)</span>
+        <span class="weekly-comp-vs">vs</span>
+        <span class="weekly-comp-metric">Last ${escapeHtml(w.dayName)} (${escapeHtml(
+      w.lastWeekShortDate
+    )}): <strong>${formatCurrency(w.lastWeekRev)}</strong> (${w.lastWeekCount} bills)</span>
+      </div>
+      <span class="weekly-delta-pill ${badgeClass}">${badgeText}</span>
+    `;
   }
 
   function formatHourLabel(hourNum) {
@@ -3986,6 +4167,8 @@
   function renderDashboardUI(isRemote) {
     const m = state.dashboard.metrics;
     if (!m) return;
+
+    renderWeeklyComparisonBanner();
 
     const from = state.dashboard.fromDate || "Start";
     const to = state.dashboard.toDate || "Today";
@@ -4401,6 +4584,15 @@
       searchTimer = setTimeout(renderMenu, 90);
     });
 
+    el.searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.searchQuery) {
+        state.searchQuery = "";
+        el.searchInput.value = "";
+        el.clearSearchBtn.classList.add("hidden");
+        renderMenu();
+      }
+    });
+
     el.clearSearchBtn.addEventListener("click", () => {
       state.searchQuery = "";
       el.searchInput.value = "";
@@ -4589,8 +4781,45 @@
       el.customModal.classList.add("hidden");
     });
 
-    // Two-Role Login & Logout
+    // Two-Role Login, Admin Idle Guard & Closing Unsynced Check
+    if (el.lockAdminBtn) {
+      el.lockAdminBtn.addEventListener("click", () => lockAdminToWorker(false));
+    }
+    ["pointerdown", "keydown", "touchstart", "scroll"].forEach((evtName) => {
+      window.addEventListener(
+        evtName,
+        () => {
+          if (state.loggedRole === "admin" && Date.now() - state.lastAdminActivityAt > 5000) {
+            touchAdminActivity();
+          }
+        },
+        { passive: true }
+      );
+    });
+
     el.logoutRoleBtn.addEventListener("click", logoutCurrentRole);
+    if (el.unsyncedProceedLogoutBtn) {
+      el.unsyncedProceedLogoutBtn.addEventListener("click", performLogoutToLogin);
+    }
+    if (el.unsyncedRetrySyncBtn) {
+      el.unsyncedRetrySyncBtn.addEventListener("click", async () => {
+        el.unsyncedRetrySyncBtn.disabled = true;
+        el.unsyncedRetrySyncBtn.textContent = "Syncing...";
+        await syncFromDatabase(false);
+        el.unsyncedRetrySyncBtn.disabled = false;
+        el.unsyncedRetrySyncBtn.textContent = "🔄 Retry Sync Now";
+        if (state.offlineQueue.length === 0) {
+          el.unsyncedLogoutModal.classList.add("hidden");
+          showToast("✅ All offline orders synced to Cloud! Safe to logout or close.");
+        }
+      });
+    }
+    window.addEventListener("beforeunload", (e) => {
+      if (state.offlineQueue.length > 0) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
     document.querySelectorAll("[data-login-role]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.selectedLoginRole = btn.dataset.loginRole;
