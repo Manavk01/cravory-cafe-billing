@@ -96,7 +96,7 @@
     orders: loadOrders(),
     heldOrders: loadHeldOrders(),
     orderSeq: loadOrderSeq(),
-    historyFilter: "all",
+    historyFilter: "waiting",
     printMode: "both",
     revealedStats: { sales: false, cash: false, upi: false },
     editingOrderId: null,
@@ -2652,6 +2652,7 @@
   }
 
   function openHistoryModal() {
+    state.historyFilter = "waiting";
     state.revealedStats = { sales: false, cash: false, upi: false };
     renderHistoryModalContent();
     el.historyModal.classList.remove("hidden");
@@ -3058,7 +3059,11 @@
     });
 
     if (filteredOrders.length === 0) {
-      el.historyList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">No orders in today's view yet.</p>`;
+      const emptyMsg =
+        state.historyFilter === "waiting"
+          ? "No waiting orders right now."
+          : "No orders in today's view yet.";
+      el.historyList.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:24px 0;">${emptyMsg}</p>`;
       return;
     }
 
