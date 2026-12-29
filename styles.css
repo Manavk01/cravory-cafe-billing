@@ -3513,6 +3513,143 @@ input {
   color: #475569;
 }
 
+.dash-monthly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: linear-gradient(90deg, #f8fafc 0%, #f0fdf4 100%);
+  border: 1px solid #bbf7d0;
+  border-radius: 12px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.monthly-pace-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.monthly-pace-title strong {
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.monthly-pace-title span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.monthly-pace-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pace-stat-chip {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 145px;
+}
+
+.pace-stat-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.pace-stat-vals {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.pace-stat-prev {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
+.pace-delta-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 800;
+}
+
+.pace-delta-tag.up {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.pace-delta-tag.down {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.pace-delta-tag.flat {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.dash-items-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dash-mini-tab {
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--text-muted);
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.dash-mini-tab:hover {
+  border-color: #93c5fd;
+  color: var(--primary-dark);
+}
+
+.dash-mini-tab.active {
+  background: var(--primary-dark);
+  color: #ffffff;
+  border-color: var(--primary-dark);
+}
+
+.slow-item-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.slow-item-badge.low-qty {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 980px) {
   .pos-layout {

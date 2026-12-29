@@ -128,12 +128,14 @@
     },
     dashboard: {
       activeTab: "analytics",
+      itemsView: "top",
       preset: "7days",
       fromDate: "",
       toDate: "",
       orders: [],
       metrics: null,
       weeklyComparison: null,
+      monthlyComparison: null,
       loading: false
     }
   };
@@ -199,6 +201,10 @@
     dashStockView: document.getElementById("dashStockView"),
     dashLowStockBanner: document.getElementById("dashLowStockBanner"),
     dashWeeklyCompareBanner: document.getElementById("dashWeeklyCompareBanner"),
+    dashMonthlyCompareBanner: document.getElementById("dashMonthlyPaceBanner"),
+    dashItemsTabTopBtn: document.getElementById("dashItemsTabTopBtn"),
+    dashItemsTabSlowBtn: document.getElementById("dashItemsTabSlowBtn"),
+    dashSlowCountBadge: document.getElementById("dashSlowCountBadge"),
     stockAddForm: document.getElementById("stockAddForm"),
     stockNewName: document.getElementById("stockNewName"),
     stockNewQty: document.getElementById("stockNewQty"),
@@ -3900,20 +3906,23 @@
     state.dashboard.orders = fetchedOrders;
     state.dashboard.loading = false;
     state.dashboard.metrics = computeDashboardMetrics(fetchedOrders, from && to && from === to);
-    state.dashboard.weeklyComparison = await computeTodayVsLastWeekComparison(
-      fetchedOrders,
-      from,
-      to,
-      isRemote
-    );
+    const [weeklyComp, monthlyComp] = await Promise.all([
+      computeTodayVsLastWeekComparison(fetchedOrders, from, to, isRemote),
+      computeMonthlyPaceComparison(fetchedOrders, from, to, isRemote)
+    ]);
+    state.dashboard.weeklyComparison = weeklyComp;
+    state.dashboard.monthlyComparison = monthlyComp;
     renderDashboardUI(isRemote);
   }
 
   function summarizeDayOrders(list) {
     const active = (list || []).filter((o) => o && o.paymentMode !== "Canceled");
+    const revenue = active.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    const count = active.length;
     return {
-      revenue: active.reduce((sum, o) => sum + (Number(o.total) || 0), 0),
-      count: active.length
+      revenue,
+      count,
+      aov: count > 0 ? Math.round(revenue / count) : 0
     };
   }
 
@@ -3924,13 +3933,134 @@
     });
   }
 
-  async function fetchRemoteDayOrders(dateKey) {
-    const { startIso, endIso } = getDayRangeIso(dateKey, dateKey);
+  function filterOrdersByDateRange(orders, startKey, endKey) {
+    return (orders || []).filter((o) => {
+      const d = o.timestampIso ? new Date(o.timestampIso) : new Date();
+      if (Number.isNaN(d.getTime())) return false;
+      const k = formatDateInputValue(d);
+      return k >= startKey && k <= endKey;
+    });
+  }
+
+  async function fetchRemoteDayOrders(startKey, endKey = startKey) {
+    const { startIso, endIso } = getDayRangeIso(startKey, endKey);
     const qs = new URLSearchParams({ mode: "analytics", startIso, endIso });
     const res = await fetch(`/api/db?${qs.toString()}`, { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
     return data.ok && Array.isArray(data.orders) ? data.orders : null;
+  }
+
+  async function resolveOrdersForDateRange(startKey, endKey, fetchedOrders, fromDate, toDate, isRemote) {
+    if (isRemote && fromDate && toDate && fromDate <= startKey && toDate >= endKey) {
+      return filterOrdersByDateRange(fetchedOrders, startKey, endKey);
+    }
+    let list = filterOrdersByDateRange(state.orders, startKey, endKey);
+    if (state.dbConnected && navigator.onLine) {
+      try {
+        const remote = await fetchRemoteDayOrders(startKey, endKey);
+        if (Array.isArray(remote)) {
+          list = remote;
+          if (state.offlineQueue.length > 0) {
+            const seen = new Set(list.map((o) => o.id));
+            filterOrdersByDateRange(state.orders, startKey, endKey).forEach((o) => {
+              if (!seen.has(o.id)) list.push(o);
+            });
+          }
+        }
+      } catch (_) {}
+    }
+    return list;
+  }
+
+  function formatPaceDelta(currVal, prevVal) {
+    if (prevVal <= 0) {
+      return currVal > 0 ? { cls: "up", text: "New ↑" } : { cls: "flat", text: "0%" };
+    }
+    const pct = Math.round(((currVal - prevVal) / prevVal) * 100);
+    if (pct > 0) return { cls: "up", text: `+${pct}% ↑` };
+    if (pct < 0) return { cls: "down", text: `${pct}% ↓` };
+    return { cls: "flat", text: "0%" };
+  }
+
+  async function computeMonthlyPaceComparison(fetchedOrders, fromDate, toDate, isRemote) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const dayOfMonth = now.getDate();
+
+    const currStartKey = `${y}-${String(m + 1).padStart(2, "0")}-01`;
+    const currEndKey = formatDateInputValue(now);
+
+    const prevMonthEndObj = new Date(y, m, 0);
+    const py = prevMonthEndObj.getFullYear();
+    const pm = prevMonthEndObj.getMonth();
+    const prevEndDay = Math.min(dayOfMonth, prevMonthEndObj.getDate());
+
+    const prevStartKey = `${py}-${String(pm + 1).padStart(2, "0")}-01`;
+    const prevEndKey = `${py}-${String(pm + 1).padStart(2, "0")}-${String(prevEndDay).padStart(2, "0")}`;
+
+    const currMonthName = now.toLocaleDateString("en-IN", { month: "short" });
+    const prevMonthName = prevMonthEndObj.toLocaleDateString("en-IN", { month: "short" });
+
+    const [currList, prevList] = await Promise.all([
+      resolveOrdersForDateRange(currStartKey, currEndKey, fetchedOrders, fromDate, toDate, isRemote),
+      resolveOrdersForDateRange(prevStartKey, prevEndKey, fetchedOrders, fromDate, toDate, isRemote)
+    ]);
+
+    return {
+      currLabel: `1–${dayOfMonth} ${currMonthName}`,
+      prevLabel: `1–${prevEndDay} ${prevMonthName}`,
+      curr: summarizeDayOrders(currList),
+      prev: summarizeDayOrders(prevList)
+    };
+  }
+
+  function renderMonthlyPaceBanner() {
+    if (!el.dashMonthlyCompareBanner) return;
+    const mc = state.dashboard.monthlyComparison;
+    if (!mc) {
+      el.dashMonthlyCompareBanner.classList.add("hidden");
+      return;
+    }
+
+    const revDelta = formatPaceDelta(mc.curr.revenue, mc.prev.revenue);
+    const ordDelta = formatPaceDelta(mc.curr.count, mc.prev.count);
+    const aovDelta = formatPaceDelta(mc.curr.aov, mc.prev.aov);
+
+    el.dashMonthlyCompareBanner.classList.remove("hidden");
+    el.dashMonthlyCompareBanner.innerHTML = `
+      <div class="monthly-pace-title">
+        <strong>📅 Fair Monthly Pace (${escapeHtml(mc.currLabel)} vs ${escapeHtml(mc.prevLabel)})</strong>
+        <span>Same-day prorated comparison against last month</span>
+      </div>
+      <div class="monthly-pace-metrics">
+        <div class="pace-stat-chip">
+          <span class="pace-stat-label">Revenue</span>
+          <div class="pace-stat-vals">
+            <span>${formatCurrency(mc.curr.revenue)}</span>
+            <span class="pace-delta-tag ${revDelta.cls}">${revDelta.text}</span>
+          </div>
+          <span class="pace-stat-prev">vs ${formatCurrency(mc.prev.revenue)}</span>
+        </div>
+        <div class="pace-stat-chip">
+          <span class="pace-stat-label">Orders</span>
+          <div class="pace-stat-vals">
+            <span>${mc.curr.count}</span>
+            <span class="pace-delta-tag ${ordDelta.cls}">${ordDelta.text}</span>
+          </div>
+          <span class="pace-stat-prev">vs ${mc.prev.count} orders</span>
+        </div>
+        <div class="pace-stat-chip">
+          <span class="pace-stat-label">Avg Bill Value</span>
+          <div class="pace-stat-vals">
+            <span>${formatCurrency(mc.curr.aov)}</span>
+            <span class="pace-delta-tag ${aovDelta.cls}">${aovDelta.text}</span>
+          </div>
+          <span class="pace-stat-prev">vs ${formatCurrency(mc.prev.aov)}</span>
+        </div>
+      </div>
+    `;
   }
 
   async function computeTodayVsLastWeekComparison(fetchedOrders, fromDate, toDate, isRemote) {
@@ -4045,6 +4175,7 @@
     const dailyMap = new Map();
     const hourlyMap = new Map();
     const itemMap = new Map();
+    const menuSoldQtyMap = new Map();
     const categoryMap = new Map();
 
     const menuLookup = new Map();
@@ -4120,6 +4251,10 @@
         iEntry.qty += qty;
         iEntry.revenue += rev;
 
+        if (it.itemId) {
+          menuSoldQtyMap.set(it.itemId, (menuSoldQtyMap.get(it.itemId) || 0) + qty);
+        }
+
         if (!categoryMap.has(catName)) {
           categoryMap.set(catName, { category: catName, qty: 0, revenue: 0 });
         }
@@ -4141,6 +4276,21 @@
     const dailyList = Array.from(dailyMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
     const hourlyList = Array.from(hourlyMap.values()).sort((a, b) => a.hour - b.hour);
     const topItems = Array.from(itemMap.values()).sort((a, b) => b.revenue - a.revenue || b.qty - a.qty);
+    const slowItems = state.menu
+      .filter((m) => !m.isAddonItem)
+      .map((m) => {
+        const soldQty = menuSoldQtyMap.get(m.id) || 0;
+        const unitPrice = m.sizes ? Number(m.sizes.Regular) || 0 : Number(m.price) || 0;
+        return {
+          id: m.id,
+          name: m.name,
+          category: getCategoryName(m.category),
+          qty: soldQty,
+          unitPrice
+        };
+      })
+      .filter((m) => m.qty <= 2)
+      .sort((a, b) => a.qty - b.qty || a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
     const topCategories = Array.from(categoryMap.values()).sort((a, b) => b.revenue - a.revenue);
     const peakHours = [...hourlyList].sort((a, b) => b.orders - a.orders || b.revenue - a.revenue).slice(0, 4);
 
@@ -4164,9 +4314,76 @@
       dailyList,
       hourlyList,
       topItems,
+      slowItems,
       topCategories,
       peakHours
     };
+  }
+
+  function renderDashboardItemsPanel() {
+    const m = state.dashboard.metrics;
+    if (!m || !el.dashTopItems) return;
+
+    const view = state.dashboard.itemsView === "slow" ? "slow" : "top";
+    if (el.dashItemsTabTopBtn) el.dashItemsTabTopBtn.classList.toggle("active", view === "top");
+    if (el.dashItemsTabSlowBtn) el.dashItemsTabSlowBtn.classList.toggle("active", view === "slow");
+    if (el.dashSlowCountBadge) el.dashSlowCountBadge.textContent = String((m.slowItems || []).length);
+
+    if (view === "slow") {
+      const slow = m.slowItems || [];
+      const zeroCount = slow.filter((s) => s.qty === 0).length;
+      el.dashItemsMeta.textContent = `${zeroCount} zero-sale • ${slow.length} total (0–2 sold)`;
+      if (slow.length === 0) {
+        el.dashTopItems.innerHTML = `<p style="color:var(--text-muted);font-size:0.84rem;padding:18px 0;">🎉 Every menu item sold 3+ times in this period!</p>`;
+        return;
+      }
+      el.dashTopItems.innerHTML = slow
+        .map((item, idx) => {
+          const isZero = item.qty === 0;
+          return `
+            <div class="top-item-row">
+              <span class="top-item-rank">${idx + 1}</span>
+              <div>
+                <div class="top-item-name">${escapeHtml(item.name)}</div>
+                <div class="top-item-sub">${escapeHtml(item.category)} • ${formatCurrency(item.unitPrice)}</div>
+              </div>
+              <div class="top-item-rev">
+                <span class="slow-item-badge${isZero ? "" : " low-qty"}">${
+            isZero ? "0 sold" : `${item.qty} sold`
+          }</span>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+      return;
+    }
+
+    const top10 = m.topItems.slice(0, 10);
+    el.dashItemsMeta.textContent = `${m.topItems.length} unique items sold`;
+    if (top10.length === 0) {
+      el.dashTopItems.innerHTML = `<p style="color:var(--text-muted);font-size:0.84rem;padding:18px 0;">No items sold in this period.</p>`;
+    } else {
+      el.dashTopItems.innerHTML = top10
+        .map((item, idx) => {
+          const share = m.netRevenue > 0 ? Math.round((item.revenue / m.netRevenue) * 100) : 0;
+          const rankClass = idx === 0 ? " top1" : idx === 1 ? " top2" : idx === 2 ? " top3" : "";
+          return `
+            <div class="top-item-row">
+              <span class="top-item-rank${rankClass}">${idx + 1}</span>
+              <div>
+                <div class="top-item-name">${escapeHtml(item.name)}</div>
+                <div class="top-item-sub">${escapeHtml(item.category)} • ${item.qty} sold</div>
+              </div>
+              <div class="top-item-rev">
+                <div>${formatCurrency(item.revenue)}</div>
+                <div class="top-item-sub">${share}% share</div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
   }
 
   function renderDashboardUI(isRemote) {
@@ -4174,6 +4391,7 @@
     if (!m) return;
 
     renderWeeklyComparisonBanner();
+    renderMonthlyPaceBanner();
 
     const from = state.dashboard.fromDate || "Start";
     const to = state.dashboard.toDate || "Today";
@@ -4279,31 +4497,7 @@
       </div>
     `;
 
-    const top10 = m.topItems.slice(0, 10);
-    el.dashItemsMeta.textContent = `${m.topItems.length} unique items sold`;
-    if (top10.length === 0) {
-      el.dashTopItems.innerHTML = `<p style="color:var(--text-muted);font-size:0.84rem;padding:18px 0;">No items sold in this period.</p>`;
-    } else {
-      el.dashTopItems.innerHTML = top10
-        .map((item, idx) => {
-          const share = m.netRevenue > 0 ? Math.round((item.revenue / m.netRevenue) * 100) : 0;
-          const rankClass = idx === 0 ? " top1" : idx === 1 ? " top2" : idx === 2 ? " top3" : "";
-          return `
-            <div class="top-item-row">
-              <span class="top-item-rank${rankClass}">${idx + 1}</span>
-              <div>
-                <div class="top-item-name">${escapeHtml(item.name)}</div>
-                <div class="top-item-sub">${escapeHtml(item.category)} • ${item.qty} sold</div>
-              </div>
-              <div class="top-item-rev">
-                <div>${formatCurrency(item.revenue)}</div>
-                <div class="top-item-sub">${share}% share</div>
-              </div>
-            </div>
-          `;
-        })
-        .join("");
-    }
+    renderDashboardItemsPanel();
 
     const topCats = m.topCategories.slice(0, 6);
     const catsHtml =
@@ -4947,6 +5141,12 @@
     }
     document.querySelectorAll("[data-dash-preset]").forEach((btn) => {
       btn.addEventListener("click", () => applyDashboardPreset(btn.dataset.dashPreset));
+    });
+    document.querySelectorAll("[data-dash-items-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.dashboard.itemsView = btn.dataset.dashItemsTab === "slow" ? "slow" : "top";
+        renderDashboardItemsPanel();
+      });
     });
     const onDashDateChange = () => {
       document.querySelectorAll("[data-dash-preset]").forEach((b) => b.classList.remove("active"));

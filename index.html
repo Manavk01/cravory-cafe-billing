@@ -492,6 +492,9 @@
         <!-- Today vs Same Day Last Week Comparison -->
         <div id="dashWeeklyCompareBanner" class="dash-weekly-banner hidden"></div>
 
+        <!-- Fair Same-Day Prorated Monthly Pace Meter -->
+        <div id="dashMonthlyPaceBanner" class="dash-monthly-banner hidden"></div>
+
         <!-- 6 Modern KPI Cards -->
         <div id="dashKpiGrid" class="dash-kpi-grid"></div>
 
@@ -518,7 +521,10 @@
         <div class="dash-two-col">
           <div class="dash-panel">
             <div class="dash-panel-head">
-              <h4>🏆 Top 10 Best-Selling Items</h4>
+              <div class="dash-items-tabs" role="tablist">
+                <button id="dashItemsTabTopBtn" type="button" class="dash-mini-tab active" data-dash-items-tab="top">🏆 Top 10 Sellers</button>
+                <button id="dashItemsTabSlowBtn" type="button" class="dash-mini-tab" data-dash-items-tab="slow">❄️ Slow / 0 Sold (<span id="dashSlowCountBadge">0</span>)</button>
+              </div>
               <span id="dashItemsMeta" class="dash-panel-meta"></span>
             </div>
             <div id="dashTopItems" class="dash-top-items"></div>
