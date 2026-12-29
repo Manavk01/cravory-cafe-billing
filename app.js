@@ -144,6 +144,7 @@
   const el = {
     clockText: document.getElementById("clockText"),
     searchInput: document.getElementById("searchInput"),
+    menuMetaBar: document.getElementById("menuMetaBar"),
     clearSearchBtn: document.getElementById("clearSearchBtn"),
     categoryBar: document.getElementById("categoryBar"),
     activeCategoryTitle: document.getElementById("activeCategoryTitle"),
@@ -1226,8 +1227,42 @@
   }
 
   // --- Rendering Categories & Menu ---
+  function getTodayWaitingOrders() {
+    return state.orders.filter(
+      (o) => isOrderToday(o) && o.paymentMode !== "Canceled" && !o.takenByCustomer
+    );
+  }
+
+  function getTodayTakenUnpaidOrders() {
+    return state.orders.filter(
+      (o) =>
+        isOrderToday(o) &&
+        o.paymentMode === "Pending" &&
+        Boolean(o.takenByCustomer)
+    );
+  }
+
   function renderCategories() {
+    if (!el.categoryBar) return;
     el.categoryBar.innerHTML = "";
+    const waitingCount = getTodayWaitingOrders().length;
+    const unpaidTakenCount = getTodayTakenUnpaidOrders().length;
+    const attentionCount = waitingCount + unpaidTakenCount;
+
+    const waitBtn = document.createElement("button");
+    waitBtn.type = "button";
+    waitBtn.className = `cat-pill cat-waiting-pill${
+      state.activeCategory === "__waiting__" ? " active" : ""
+    }${attentionCount > 0 ? " has-waiting" : ""}`;
+    waitBtn.title = `${waitingCount} waiting • ${unpaidTakenCount} taken but unpaid`;
+    waitBtn.innerHTML = `
+      <span>⏳</span>
+      <span class="cat-waiting-lbl">Waiting Orders</span>
+      <span class="cat-waiting-badge${attentionCount === 0 ? " zero" : ""}">${attentionCount}</span>
+    `;
+    waitBtn.addEventListener("click", openWaitingOrdersPage);
+    el.categoryBar.appendChild(waitBtn);
+
     window.CRAVORY_CATEGORIES.forEach((cat) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1658,9 +1693,191 @@
     targetGrid.appendChild(frag);
   }
 
+  function buildWaitingCenterCard(ord, isTakenUnpaidSection = false) {
+    const isUnpaid = ord.paymentMode === "Pending";
+    const itemsHtml = (ord.items || [])
+      .map(
+        (i) =>
+          `<span class="waiting-item-chip"><span class="waiting-qty-strong">${i.qty}×</span> <span>${escapeHtml(
+            i.name
+          )}</span>${
+            i.variantLabel ? `<span class="waiting-var-tag">(${escapeHtml(i.variantLabel)})</span>` : ""
+          }</span>`
+      )
+      .join("");
+
+    const card = document.createElement("div");
+    card.className = `waiting-center-card${isTakenUnpaidSection ? " is-unpaid-taken" : ""}`;
+    card.innerHTML = `
+      <div class="waiting-row-head">
+        <div class="waiting-row-meta">
+          <span class="waiting-num-pill">#${escapeHtml(ord.orderNumber)}</span>
+          <span class="waiting-type-label">${escapeHtml(ord.orderType || "Dine-In")}${
+      ord.customerName ? ` • ${escapeHtml(ord.customerName)}` : ""
+    }</span>
+          ${
+            isTakenUnpaidSection
+              ? `<span class="waiting-taken-pill">✅ Taken${
+                  ord.takenAt ? ` • ${escapeHtml(ord.takenAt.split(", ")[1] || ord.takenAt)}` : ""
+                }</span>`
+              : `<span class="waiting-elapsed-badge" data-waiting-since="${escapeHtml(
+                  ord.timestampIso || ""
+                )}">⏱ ${escapeHtml(formatWaitingElapsed(ord.timestampIso))}</span>`
+          }
+          <span class="waiting-pay-pill${isUnpaid ? " unpaid" : ""}">${
+      isUnpaid ? "💸 Unpaid" : escapeHtml(formatPaymentDisplay(ord))
+    }</span>
+          <span class="waiting-price-text">${formatCurrency(ord.total)}</span>
+        </div>
+        <div class="waiting-row-actions">
+          ${
+            isTakenUnpaidSection
+              ? `<button type="button" class="btn-mini-icon" data-w-taken title="Move back to Waiting">↩ Wait</button>`
+              : `<button type="button" class="btn-mini-taken" data-w-taken>✅ Taken</button>`
+          }
+          ${
+            isUnpaid
+              ? `<button type="button" class="btn-mini-pay cash" data-w-cash>💵 Cash</button>
+                 <button type="button" class="btn-mini-pay upi" data-w-upi>📱 UPI</button>
+                 <button type="button" class="btn-mini-pay split" data-w-split-toggle>🔀 Split</button>`
+              : ""
+          }
+          <button type="button" class="btn-mini-icon" data-w-edit title="Edit Order">✏️ Edit</button>
+          <button type="button" class="btn-mini-icon" data-w-print title="Print Bill / KOT">🖨️ Print</button>
+        </div>
+      </div>
+      ${
+        isUnpaid
+          ? `<div class="waiting-split-inline hidden">
+               <span>Cash ₹</span>
+               <input type="number" min="0" max="${ord.total}" step="1" data-w-split-cash placeholder="0" />
+               <span data-w-split-upi style="color:#1e3a8a;">UPI: ${formatCurrency(ord.total)}</span>
+               <button type="button" class="btn-mini-taken" data-w-split-confirm>✅ Confirm Paid</button>
+             </div>`
+          : ""
+      }
+      <div class="waiting-items-line">${itemsHtml}${
+      ord.notes ? `<span class="waiting-inline-note">📝 ${escapeHtml(ord.notes)}</span>` : ""
+    }</div>
+    `;
+
+    card.querySelector("[data-w-taken]").addEventListener("click", () => {
+      toggleOrderTaken(ord.id, ord.orderNumber);
+    });
+    const cashBtn = card.querySelector("[data-w-cash]");
+    if (cashBtn) {
+      cashBtn.addEventListener("click", () => markOrderAsPaid(ord.id, ord.orderNumber, "Cash"));
+    }
+    const upiBtn = card.querySelector("[data-w-upi]");
+    if (upiBtn) {
+      upiBtn.addEventListener("click", () => markOrderAsPaid(ord.id, ord.orderNumber, "UPI"));
+    }
+    const splitToggleBtn = card.querySelector("[data-w-split-toggle]");
+    if (splitToggleBtn) {
+      const splitBar = card.querySelector(".waiting-split-inline");
+      const cashInp = card.querySelector("[data-w-split-cash]");
+      const upiLbl = card.querySelector("[data-w-split-upi]");
+      const confirmBtn = card.querySelector("[data-w-split-confirm]");
+      splitToggleBtn.addEventListener("click", () => {
+        splitBar.classList.toggle("hidden");
+        if (!splitBar.classList.contains("hidden")) cashInp.focus();
+      });
+      cashInp.addEventListener("input", () => {
+        const c = Math.max(0, Math.min(ord.total, Number(cashInp.value) || 0));
+        const u = Math.max(0, ord.total - c);
+        upiLbl.textContent = `UPI: ${formatCurrency(u)}`;
+      });
+      confirmBtn.addEventListener("click", () => {
+        const c = Math.max(0, Math.min(ord.total, Number(cashInp.value) || 0));
+        const u = Math.max(0, ord.total - c);
+        if (c === 0) {
+          markOrderAsPaid(ord.id, ord.orderNumber, "UPI");
+        } else if (u === 0) {
+          markOrderAsPaid(ord.id, ord.orderNumber, "Cash");
+        } else {
+          markOrderAsPaid(ord.id, ord.orderNumber, "Cash+UPI", { cash: c, upi: u });
+        }
+      });
+    }
+    card.querySelector("[data-w-edit]").addEventListener("click", () => {
+      startEditingOrder(ord.id, ord.orderNumber);
+    });
+    card.querySelector("[data-w-print]").addEventListener("click", () => {
+      openReceiptForPrint(ord.billText || formatBillText(ord), ord);
+    });
+
+    return card;
+  }
+
+  function openWaitingOrdersPage() {
+    state.activeCategory = "__waiting__";
+    if (state.searchQuery) {
+      state.searchQuery = "";
+      el.searchInput.value = "";
+      el.clearSearchBtn.classList.add("hidden");
+    }
+    renderCategories();
+    renderMenu();
+  }
+
+  function renderWaitingOrdersCenterView() {
+    const waitingOrders = getTodayWaitingOrders();
+    const unpaidTakenOrders = getTodayTakenUnpaidOrders();
+    if (el.menuMetaBar) el.menuMetaBar.classList.add("hidden");
+
+    el.menuGrid.classList.add("is-waiting-view");
+    el.menuGrid.innerHTML = "";
+
+    if (waitingOrders.length === 0 && unpaidTakenOrders.length === 0) {
+      el.menuGrid.innerHTML = `
+        <div class="empty-menu">
+          <p><strong>🎉 All caught up! No waiting or unpaid orders right now.</strong></p>
+          <p style="margin-top:6px;font-size:0.85rem;">Tap any category on the left or click below to return to the menu.</p>
+          <button type="button" class="btn btn-primary" data-back-to-menu style="margin-top:12px;">🍽️ Back to Menu</button>
+        </div>
+      `;
+      const backBtn = el.menuGrid.querySelector("[data-back-to-menu]");
+      if (backBtn) {
+        backBtn.addEventListener("click", () => {
+          state.activeCategory = "all";
+          renderCategories();
+          renderMenu();
+        });
+      }
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    if (waitingOrders.length > 0) {
+      const wHead = document.createElement("div");
+      wHead.className = "waiting-section-divider";
+      wHead.innerHTML = `<span>⏳ Waiting for Food / Drinks (${waitingOrders.length})</span><span style="font-size:0.72rem;font-weight:700;">Tap ✅ Taken when handed to customer</span>`;
+      frag.appendChild(wHead);
+      waitingOrders.forEach((ord) => frag.appendChild(buildWaitingCenterCard(ord, false)));
+    }
+
+    if (unpaidTakenOrders.length > 0) {
+      const uHead = document.createElement("div");
+      uHead.className = "waiting-section-divider is-unpaid";
+      uHead.innerHTML = `<span>💸 Already Taken • Payment Pending (${unpaidTakenOrders.length})</span><span>Collect Cash / UPI / Split below</span>`;
+      frag.appendChild(uHead);
+      unpaidTakenOrders.forEach((ord) => frag.appendChild(buildWaitingCenterCard(ord, true)));
+    }
+
+    el.menuGrid.appendChild(frag);
+  }
+
   function renderMenu() {
+    if (state.activeCategory === "__waiting__" && !state.searchQuery.trim()) {
+      renderWaitingOrdersCenterView();
+      return;
+    }
+
+    if (el.menuMetaBar) el.menuMetaBar.classList.remove("hidden");
+    el.menuGrid.classList.remove("is-waiting-view");
     const items = getFilteredMenu();
-    const catTitle = getCategoryName(state.activeCategory);
+    const catTitle =
+      state.activeCategory === "__waiting__" ? "All Items" : getCategoryName(state.activeCategory);
     el.activeCategoryTitle.textContent = state.searchQuery.trim()
       ? `Search: "${state.searchQuery.trim()}"`
       : catTitle;
@@ -2141,6 +2358,7 @@
           saveOrdersToStorage();
           const editedNum = updatedBill.orderNumber;
           resetCurrentOrder();
+          openWaitingOrdersPage();
           el.previewModal.classList.add("hidden");
           el.billPanel.classList.remove("mobile-open");
           showToast(`💾 Order #${editedNum} updated!`);
@@ -2172,6 +2390,7 @@
       const newlyLowStock = deductInventoryForOrder(bill);
 
       resetCurrentOrder();
+      openWaitingOrdersPage();
       el.previewModal.classList.add("hidden");
       el.billPanel.classList.remove("mobile-open");
       if (state.loggedRole === "admin" && newlyLowStock.length > 0) {
@@ -2440,6 +2659,10 @@
       (o) => isOrderToday(o) && o.paymentMode !== "Canceled"
     ).length;
     el.todayCountBadge.textContent = todayCount;
+    renderCategories();
+    if (state.activeCategory === "__waiting__" && !state.searchQuery.trim()) {
+      renderMenu();
+    }
   }
 
   function findOrderEverywhere(orderId, orderNumber) {

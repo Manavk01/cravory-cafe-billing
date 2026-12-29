@@ -632,6 +632,61 @@ input {
   box-shadow: 0 3px 8px rgba(20, 82, 200, 0.22);
 }
 
+.cat-waiting-pill {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+  margin-bottom: 4px;
+  padding: 6px 9px;
+}
+
+.cat-waiting-pill:hover {
+  background: #fef3c7;
+  border-color: #fbbf24;
+  color: #78350f;
+}
+
+.cat-waiting-pill.has-waiting:not(.active) {
+  background: #fff7ed;
+  border-color: #fdba74;
+  color: #9a3412;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.14);
+}
+
+.cat-waiting-pill.active {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.3);
+}
+
+.cat-waiting-lbl {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-waiting-badge {
+  margin-left: auto;
+  background: #dc2626;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.cat-waiting-badge.zero {
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.cat-waiting-pill.active .cat-waiting-badge {
+  background: #ffffff;
+  color: #b45309;
+}
+
 .menu-meta-bar {
   grid-column: 2;
   grid-row: 1;
@@ -669,6 +724,11 @@ input {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
   gap: 11px;
+}
+
+.menu-grid.is-waiting-view {
+  grid-template-columns: 1fr;
+  gap: 4px;
 }
 
 .menu-group-heading {
@@ -978,6 +1038,279 @@ input {
 .btn-hold-order:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.waiting-center-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #f59e0b;
+  border-radius: 8px;
+  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.waiting-center-card:hover {
+  border-color: #94a3b8;
+  border-left-color: #ea580c;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.14);
+}
+
+.waiting-center-card.is-unpaid-taken {
+  border-color: #fca5a5;
+  border-left: 4px solid #dc2626;
+  background: #fffafa;
+}
+
+.waiting-center-card.is-unpaid-taken:hover {
+  border-color: #f87171;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.12);
+}
+
+.waiting-section-divider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  margin-top: 3px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: #fef3c7;
+  color: #92400e;
+  border-left: 4px solid #d97706;
+}
+
+.waiting-section-divider:first-child {
+  margin-top: 0;
+}
+
+.waiting-section-divider.is-unpaid {
+  background: #fee2e2;
+  color: #991b1b;
+  border-left-color: #dc2626;
+}
+
+.waiting-taken-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.waiting-split-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 7px;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.waiting-split-inline.hidden {
+  display: none;
+}
+
+.waiting-split-inline input {
+  width: 68px;
+  padding: 2px 6px;
+  border: 1px solid #fca5a5;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #ffffff;
+}
+
+.waiting-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.waiting-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.waiting-num-pill {
+  background: #1e3a8a;
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 1px 7px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.waiting-type-label {
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.waiting-price-text {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.waiting-pay-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #eff6ff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+  white-space: nowrap;
+}
+
+.waiting-pay-pill.unpaid {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+
+.waiting-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.waiting-items-line {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #0f172a;
+  line-height: 1.3;
+  padding-top: 3px;
+  border-top: 1px dashed #e2e8f0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.waiting-item-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  padding: 0 6px;
+}
+
+.waiting-qty-strong {
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+
+.waiting-var-tag {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.waiting-inline-note {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  padding: 0 6px;
+  border-radius: 5px;
+}
+
+.btn-mini-taken {
+  background: #16a34a;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 15px;
+  min-height: 32px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-mini-taken:hover {
+  background: #15803d;
+}
+
+.btn-mini-pay {
+  border-radius: 8px;
+  padding: 6px 11px;
+  min-height: 32px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-mini-pay.cash {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.btn-mini-pay.cash:hover {
+  background: #bbf7d0;
+}
+
+.btn-mini-pay.upi {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-color: #c4b5fd;
+}
+
+.btn-mini-pay.upi:hover {
+  background: #ddd6fe;
+}
+
+.btn-mini-pay.split {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #7dd3fc;
+}
+
+.btn-mini-pay.split:hover {
+  background: #bae6fd;
+}
+
+.btn-mini-icon {
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 11px;
+  min-height: 32px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-mini-icon:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: #eff6ff;
 }
 
 .held-orders-section {
