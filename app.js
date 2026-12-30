@@ -243,6 +243,7 @@
     itemModalTotal: document.getElementById("itemModalTotal"),
     itemModalConfirmBtn: document.getElementById("itemModalConfirmBtn"),
     customModal: document.getElementById("customModal"),
+    customPresetSelect: document.getElementById("customPresetSelect"),
     customNameInput: document.getElementById("customNameInput"),
     customPriceInput: document.getElementById("customPriceInput"),
     customQtyInput: document.getElementById("customQtyInput"),
@@ -333,10 +334,32 @@
     toast: document.getElementById("toast")
   };
 
+  const CUSTOM_PRESET_ITEMS = [
+    { id: "extra-dip", name: "Extra Dip", price: 10 },
+    { id: "extra-cheese", name: "Extra Cheese", price: 20 },
+    { id: "mineral-water", name: "Mineral Water", price: 20 },
+    { id: "add-ice-cream", name: "Add Ice Cream", price: 40 },
+    { id: "parcel-charge", name: "Parcel / Packing Charge", price: 10 },
+    { id: "extra-mayo", name: "Extra Mayo / Sauce", price: 15 },
+    { id: "extra-paneer", name: "Extra Paneer", price: 30 }
+  ];
+
+  function populateCustomPresetSelect() {
+    if (!el.customPresetSelect) return;
+    el.customPresetSelect.innerHTML = `<option value="">-- Manual Entry (Type below) --</option>`;
+    CUSTOM_PRESET_ITEMS.forEach((preset) => {
+      const opt = document.createElement("option");
+      opt.value = preset.id;
+      opt.textContent = `${preset.name} — ₹${preset.price}`;
+      el.customPresetSelect.appendChild(opt);
+    });
+  }
+
   // --- Initialization ---
   function init() {
     startClock();
     restoreDraftCart();
+    populateCustomPresetSelect();
     applyLoggedRoleUI();
     updateDbBadge();
     renderCategories();
@@ -5206,6 +5229,7 @@
 
     // Custom Item Modal
     el.customItemBtn.addEventListener("click", () => {
+      if (el.customPresetSelect) el.customPresetSelect.value = "";
       el.customNameInput.value = "";
       el.customPriceInput.value = "";
       el.customQtyInput.value = "1";
@@ -5213,7 +5237,38 @@
       setTimeout(() => el.customNameInput.focus(), 50);
     });
 
-    el.addCustomConfirmBtn.addEventListener("click", () => {
+    if (el.customPresetSelect) {
+      el.customPresetSelect.addEventListener("change", () => {
+        const selectedId = el.customPresetSelect.value;
+        if (!selectedId) {
+          el.customNameInput.value = "";
+          el.customPriceInput.value = "";
+          el.customNameInput.focus();
+          return;
+        }
+        const preset = CUSTOM_PRESET_ITEMS.find((p) => p.id === selectedId);
+        if (!preset) return;
+        el.customNameInput.value = preset.name;
+        el.customPriceInput.value = String(preset.price);
+        el.customQtyInput.focus();
+      });
+    }
+
+    const syncCustomPresetOnManualEdit = () => {
+      if (!el.customPresetSelect || !el.customPresetSelect.value) return;
+      const preset = CUSTOM_PRESET_ITEMS.find((p) => p.id === el.customPresetSelect.value);
+      if (
+        !preset ||
+        el.customNameInput.value.trim() !== preset.name ||
+        Number(el.customPriceInput.value) !== preset.price
+      ) {
+        el.customPresetSelect.value = "";
+      }
+    };
+    el.customNameInput.addEventListener("input", syncCustomPresetOnManualEdit);
+    el.customPriceInput.addEventListener("input", syncCustomPresetOnManualEdit);
+
+    const submitCustomItem = () => {
       const name = el.customNameInput.value.trim();
       const price = Number(el.customPriceInput.value);
       const qty = Math.max(1, parseInt(el.customQtyInput.value, 10) || 1);
@@ -5221,14 +5276,25 @@
         showToast("Please enter item name and valid price");
         return;
       }
+      const presetId = el.customPresetSelect ? el.customPresetSelect.value : "";
       addToCart({
-        itemId: `custom-${Date.now()}`,
+        itemId: presetId ? `custom-preset-${presetId}` : `custom-${Date.now()}`,
         name,
         unitPrice: price,
         variantLabel: "Custom",
         qty
       });
       el.customModal.classList.add("hidden");
+    };
+
+    el.addCustomConfirmBtn.addEventListener("click", submitCustomItem);
+    [el.customNameInput, el.customPriceInput, el.customQtyInput].forEach((inp) => {
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          submitCustomItem();
+        }
+      });
     });
 
     // Two-Role Login, Admin Idle Guard & Closing Unsynced Check

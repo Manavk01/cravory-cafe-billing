@@ -2180,11 +2180,19 @@ input {
   color: var(--text-muted);
 }
 
-.form-group input {
+.form-group input,
+.form-group select {
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 0.9rem;
+  font-family: inherit;
+  background: #ffffff;
+  color: var(--text);
+}
+
+.form-group select {
+  cursor: pointer;
 }
 
 .form-row {
