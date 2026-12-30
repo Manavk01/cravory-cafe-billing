@@ -2256,14 +2256,22 @@ input {
   gap: 8px;
 }
 
+.sales-summary-grid.worker-view {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 @media (max-width: 960px) {
   .sales-summary-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .sales-summary-grid.worker-view {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 520px) {
-  .sales-summary-grid {
+  .sales-summary-grid,
+  .sales-summary-grid.worker-view {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

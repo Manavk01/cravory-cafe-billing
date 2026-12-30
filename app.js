@@ -257,6 +257,7 @@
     printReceiptBtn: document.getElementById("printReceiptBtn"),
     previewSaveOrderBtn: document.getElementById("previewSaveOrderBtn"),
     historyModal: document.getElementById("historyModal"),
+    historyModalTitle: document.getElementById("historyModalTitle"),
     salesSummaryGrid: document.getElementById("salesSummaryGrid"),
     historyFilterLabel: document.getElementById("historyFilterLabel"),
     historyList: document.getElementById("historyList"),
@@ -413,6 +414,9 @@
     el.roleBadgeText.textContent = isAdmin ? "Admin • Logout" : "Worker • Logout";
     updateStorageMeterUI();
     updateLowStockBadges();
+    if (el.historyModal && !el.historyModal.classList.contains("hidden")) {
+      renderHistoryModalContent();
+    }
   }
 
   function openLoginModal(defaultRole = "worker") {
@@ -3208,29 +3212,43 @@
   }
 
   function renderHistoryModalContent() {
+    const isAdmin = state.loggedRole === "admin";
+    if (!isAdmin && (state.historyFilter === "cash" || state.historyFilter === "upi")) {
+      state.historyFilter = "waiting";
+    }
+    if (el.historyModalTitle) {
+      el.historyModalTitle.textContent = isAdmin ? "Today's Orders & Sales" : "Today's Orders";
+    }
+
     const todayOrdersAll = state.orders.filter(isOrderToday);
     const activeTodayOrders = todayOrdersAll.filter((o) => o.paymentMode !== "Canceled");
     const canceledTodayCount = todayOrdersAll.length - activeTodayOrders.length;
 
-    const todayTotal = activeTodayOrders.reduce((s, o) => s + (o.total || 0), 0);
     const waitingCount = activeTodayOrders.filter((o) => !o.takenByCustomer).length;
     const takenCount = activeTodayOrders.filter((o) => o.takenByCustomer).length;
-    const cashTotal = activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).cash, 0);
-    const upiTotal = activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).upi, 0);
     const unpaidOrders = activeTodayOrders.filter((o) => o.paymentMode === "Pending");
     const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
+    const todayTotal = isAdmin ? activeTodayOrders.reduce((s, o) => s + (o.total || 0), 0) : 0;
+    const cashTotal = isAdmin ? activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).cash, 0) : 0;
+    const upiTotal = isAdmin ? activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).upi, 0) : 0;
+
+    el.salesSummaryGrid.classList.toggle("worker-view", !isAdmin);
     el.salesSummaryGrid.innerHTML = `
       <button type="button" class="stat-card${state.historyFilter === "all" ? " active" : ""}" data-history-filter="all">
         <div class="stat-label">Today's Orders</div>
         <div class="stat-value">${activeTodayOrders.length}</div>
       </button>
-      ${renderRevealableStatCard({
-        label: "Today's Sales",
-        amount: todayTotal,
-        statKey: "sales",
-        filterKey: "all"
-      })}
+      ${
+        isAdmin
+          ? renderRevealableStatCard({
+              label: "Today's Sales",
+              amount: todayTotal,
+              statKey: "sales",
+              filterKey: "all"
+            })
+          : ""
+      }
       <button type="button" class="stat-card stat-waiting${state.historyFilter === "waiting" ? " active" : ""}" data-history-filter="waiting">
         <div class="stat-label">⏳ Waiting</div>
         <div class="stat-value">${waitingCount}</div>
@@ -3247,20 +3265,28 @@
         <div class="stat-label">❌ Canceled</div>
         <div class="stat-value">${canceledTodayCount}</div>
       </button>
-      ${renderRevealableStatCard({
-        label: "💵 Cash Today",
-        amount: cashTotal,
-        statKey: "cash",
-        filterKey: "cash",
-        isActive: state.historyFilter === "cash"
-      })}
-      ${renderRevealableStatCard({
-        label: "📱 UPI Today",
-        amount: upiTotal,
-        statKey: "upi",
-        filterKey: "upi",
-        isActive: state.historyFilter === "upi"
-      })}
+      ${
+        isAdmin
+          ? renderRevealableStatCard({
+              label: "💵 Cash Today",
+              amount: cashTotal,
+              statKey: "cash",
+              filterKey: "cash",
+              isActive: state.historyFilter === "cash"
+            })
+          : ""
+      }
+      ${
+        isAdmin
+          ? renderRevealableStatCard({
+              label: "📱 UPI Today",
+              amount: upiTotal,
+              statKey: "upi",
+              filterKey: "upi",
+              isActive: state.historyFilter === "upi"
+            })
+          : ""
+      }
     `;
 
     const filterTitles = {
@@ -3526,7 +3552,9 @@
     lines.push(`${shop} - ${titleLabel}`);
     lines.push(`Generated At: ${formatTimestamp(new Date())}`);
     lines.push(`Active Orders: ${activeOrders.length} (Taken: ${takenCount}, Waiting: ${waitingCount}, Canceled: ${canceledCount})`);
-    lines.push(`Total Revenue: Rs.${totalSales}`);
+    if (state.loggedRole === "admin") {
+      lines.push(`Total Revenue: Rs.${totalSales}`);
+    }
     lines.push(`========================================`);
     lines.push("");
 
@@ -5497,6 +5525,7 @@
     el.salesSummaryGrid.addEventListener("click", (e) => {
       const eyeBtn = e.target.closest("[data-toggle-stat]");
       if (eyeBtn) {
+        if (state.loggedRole !== "admin") return;
         const key = eyeBtn.dataset.toggleStat;
         state.revealedStats[key] = !state.revealedStats[key];
         renderHistoryModalContent();
