@@ -146,6 +146,7 @@
     searchInput: document.getElementById("searchInput"),
     menuMetaBar: document.getElementById("menuMetaBar"),
     clearSearchBtn: document.getElementById("clearSearchBtn"),
+    voiceSearchBtn: document.getElementById("voiceSearchBtn"),
     categoryBar: document.getElementById("categoryBar"),
     activeCategoryTitle: document.getElementById("activeCategoryTitle"),
     menuCountText: document.getElementById("menuCountText"),
@@ -1459,16 +1460,17 @@
     return false;
   }
 
-  function getFilteredMenu() {
-    const q = state.searchQuery.trim().toLowerCase();
+  function searchMenuItems(rawQuery) {
+    const q = String(rawQuery || "").trim().toLowerCase();
     if (!q) {
-      return state.menu.filter(
-        (item) => state.activeCategory === "all" || item.category === state.activeCategory
-      );
+      return state.menu.map((item) => ({ item, score: 0 }));
     }
 
-    const tokens = q.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return state.menu;
+    const normQuery = q.replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    const tokens = normQuery.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) {
+      return state.menu.map((item) => ({ item, score: 0 }));
+    }
 
     const matched = [];
     state.menu.forEach((item) => {
@@ -1476,10 +1478,19 @@
       const variantsText = Array.isArray(item.variants)
         ? item.variants.map((v) => (typeof v === "string" ? v : v.name)).join(" ")
         : "";
+      const normName = item.name.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
       const rawTarget = `${item.name} ${catName} ${variantsText}`.toLowerCase();
 
-      if (rawTarget.includes(q)) {
-        matched.push({ item, score: item.name.toLowerCase().startsWith(q) ? 0 : 1 });
+      if (normName === normQuery) {
+        matched.push({ item, score: 0 });
+        return;
+      }
+      if (normName.startsWith(normQuery)) {
+        matched.push({ item, score: 1 });
+        return;
+      }
+      if (rawTarget.includes(q) || normName.includes(normQuery)) {
+        matched.push({ item, score: 2 });
         return;
       }
 
@@ -1491,12 +1502,22 @@
         tokenMatchesSearchTarget(tok, rawTarget, phoneticTarget, rawWords, phoneticWords)
       );
       if (allMatch) {
-        matched.push({ item, score: 2 });
+        matched.push({ item, score: 3 });
       }
     });
 
     matched.sort((a, b) => a.score - b.score);
-    return matched.map((m) => m.item);
+    return matched;
+  }
+
+  function getFilteredMenu() {
+    const q = state.searchQuery.trim().toLowerCase();
+    if (!q) {
+      return state.menu.filter(
+        (item) => state.activeCategory === "all" || item.category === state.activeCategory
+      );
+    }
+    return searchMenuItems(q).map((m) => m.item);
   }
 
   function getItemCartQty(itemId) {
@@ -5072,6 +5093,425 @@
       el.clearSearchBtn.classList.add("hidden");
       renderMenu();
     });
+
+    // --- Voice Search & Voice Order Entry (Web Speech API) ---
+    const VOICE_NUMBER_WORDS = {
+      one: 1,
+      won: 1,
+      two: 2,
+      to: 2,
+      too: 2,
+      tu: 2,
+      three: 3,
+      tree: 3,
+      four: 4,
+      for: 4,
+      five: 5,
+      six: 6,
+      seven: 7,
+      eight: 8,
+      nine: 9,
+      ten: 10,
+      eleven: 11,
+      twelve: 12
+    };
+
+    const VOICE_PHRASE_FIXES = [
+      [/\beyes\s+(latte|tea|mocha|americano|vietnamese)\b/gi, "iced $1"],
+      [/\bice\s+(latte|tea|mocha|americano|vietnamese)\b/gi, "iced $1"],
+      [/\biced?\s+late\b/gi, "iced latte"],
+      [/\b(?:very\s+very|perry\s+perry|pari\s+pari|fairy\s+fairy|berry\s+berry)\b/gi, "peri peri"],
+      [/\b(?:frap|frappy|frappey|frappi)\b/gi, "frappe"],
+      [/\b(?:mohito|moheto|mahito)\b/gi, "mojito"],
+      [/\b(?:maggi|maggies|maggis)\b/gi, "maggie"],
+      [/\b(?:baba|bobba|booba)\b/gi, "boba"],
+      [/\b(?:tarot|tero|terro)\b/gi, "taro"],
+      [/\b(?:new\s+tella|nutela)\b/gi, "nutella"],
+      [/\b(?:hazel\s+nut|hazelnat)\b/gi, "hazelnut"],
+      [/\b(?:lotus\s+biscof|lotus\s+biscuit)\b/gi, "lotus biscoff"],
+      [/\b(?:panir|panneer)\b/gi, "paneer"],
+      [/\b(?:capachino|capuccino|cappuccino)\b/gi, "cappucino"],
+      [/\b(?:brauni|browny)\b/gi, "brownie"]
+    ];
+
+    function normalizeVoiceTranscript(rawText) {
+      let text = String(rawText || "").toLowerCase();
+      VOICE_PHRASE_FIXES.forEach(([pattern, replacement]) => {
+        text = text.replace(pattern, replacement);
+      });
+      return text.replace(/\s+/g, " ").trim();
+    }
+
+    function applyMenuSearchQuery(query) {
+      state.searchQuery = query;
+      el.searchInput.value = query;
+      el.clearSearchBtn.classList.toggle("hidden", !query);
+      renderMenu();
+    }
+
+    function parseVoiceOrderSegment(rawSegment) {
+      let text = normalizeVoiceTranscript(rawSegment)
+        .replace(/[^a-z0-9\s-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      text = text.replace(/^(?:add|please|give me|get me|get|i want|order|make)\s+/i, "").trim();
+      text = text.replace(/\s+please$/i, "").trim();
+
+      let qty = 1;
+      let hasExplicitQty = false;
+
+      const digitMatch = text.match(/^(\d+)\s+(.+)$/);
+      if (digitMatch) {
+        qty = Math.min(50, Math.max(1, parseInt(digitMatch[1], 10) || 1));
+        hasExplicitQty = true;
+        text = digitMatch[2].trim();
+      } else {
+        const wordMatch = text.match(
+          /^(one|won|two|to|too|tu|three|tree|four|for|five|six|seven|eight|nine|ten|eleven|twelve|a|an)\s+(.+)$/i
+        );
+        if (wordMatch) {
+          const w = wordMatch[1].toLowerCase();
+          if (VOICE_NUMBER_WORDS[w]) {
+            qty = VOICE_NUMBER_WORDS[w];
+            hasExplicitQty = true;
+          }
+          text = wordMatch[2].trim();
+        }
+      }
+
+      let requestedSize = null;
+      if (/\b(large|lrg|big)\b/i.test(text)) {
+        requestedSize = "Large";
+        text = text.replace(/\b(large|lrg|big)\b/gi, " ").replace(/\s+/g, " ").trim();
+      } else if (/\b(regular|reg|small|medium)\b/i.test(text)) {
+        requestedSize = "Regular";
+        text = text.replace(/\b(regular|reg|small|medium)\b/gi, " ").replace(/\s+/g, " ").trim();
+      }
+
+      return { qty, hasExplicitQty, requestedSize, itemQuery: text };
+    }
+
+    function matchVariantFromVoice(item, queryText) {
+      if (!Array.isArray(item.variants) || item.variants.length === 0) return null;
+      const normQuery = queryText.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+      let best = null;
+      item.variants.forEach((v) => {
+        const vName = typeof v === "string" ? v : v.name;
+        const normV = vName.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+        if (normQuery.includes(normV) && (!best || normV.length > best.normLen)) {
+          best = { variant: v, vName, normLen: normV.length };
+        }
+      });
+      return best;
+    }
+
+    function scoreVoiceAlternative(transcript) {
+      const cleaned = normalizeVoiceTranscript(transcript);
+      if (!cleaned) return -1;
+      const parsed = parseVoiceOrderSegment(cleaned);
+      if (!parsed.itemQuery) return -1;
+
+      const fullMatches = searchMenuItems(parsed.itemQuery);
+      if (fullMatches.length > 0) {
+        return 100 - fullMatches[0].score * 20 + (fullMatches.length === 1 ? 15 : 0);
+      }
+
+      if (/,|\band\b|\bplus\b/i.test(cleaned)) {
+        const segs = cleaned.split(/,|\band\b|\bplus\b/i).map((s) => s.trim()).filter(Boolean);
+        let segHits = 0;
+        let segScoreSum = 0;
+        segs.forEach((s) => {
+          const p = parseVoiceOrderSegment(s);
+          const m = p.itemQuery ? searchMenuItems(p.itemQuery) : [];
+          if (m.length > 0) {
+            segHits += 1;
+            segScoreSum += 100 - m[0].score * 20;
+          }
+        });
+        if (segHits > 0) return segScoreSum + segHits * 10;
+      }
+
+      return 0;
+    }
+
+    function pickBestVoiceAlternative(alternatives) {
+      const list = (alternatives || []).map((t) => String(t || "").trim()).filter(Boolean);
+      if (list.length === 0) return "";
+      let bestText = list[0];
+      let bestScore = scoreVoiceAlternative(list[0]);
+      for (let i = 1; i < list.length; i += 1) {
+        const sc = scoreVoiceAlternative(list[i]);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestText = list[i];
+        }
+      }
+      return bestText;
+    }
+
+    function handleVoiceTranscript(rawTranscriptOrAlts) {
+      const alts = Array.isArray(rawTranscriptOrAlts) ? rawTranscriptOrAlts : [rawTranscriptOrAlts];
+      const bestRaw = pickBestVoiceAlternative(alts);
+      const cleaned = normalizeVoiceTranscript(bestRaw);
+      if (!cleaned) return;
+
+      const parsedFull = parseVoiceOrderSegment(cleaned);
+      const fullMatches = parsedFull.itemQuery ? searchMenuItems(parsedFull.itemQuery) : [];
+      const hasFullDirectMatch = fullMatches.length > 0 && fullMatches[0].score === 0;
+
+      const segments =
+        !hasFullDirectMatch && (/,|\band\b|\bplus\b/i.test(cleaned))
+          ? cleaned.split(/,|\band\b|\bplus\b/i).map((s) => s.trim()).filter(Boolean)
+          : [cleaned];
+
+      const addedLabels = [];
+      let fallbackFilterQuery = "";
+      let fallbackMessage = "";
+      let unmatchedHeard = "";
+
+      segments.forEach((seg) => {
+        const parsed = parseVoiceOrderSegment(seg);
+        if (!parsed.itemQuery) return;
+
+        const matches = searchMenuItems(parsed.itemQuery);
+        if (matches.length === 0) {
+          if (!unmatchedHeard) unmatchedHeard = parsed.itemQuery;
+          return;
+        }
+
+        const top = matches[0];
+        const isUnambiguous =
+          matches.length === 1 ||
+          top.score === 0 ||
+          (parsed.hasExplicitQty && matches.length > 1 && top.score < matches[1].score);
+
+        if (!isUnambiguous) {
+          fallbackFilterQuery = parsed.itemQuery;
+          fallbackMessage = `🎤 Showing ${matches.length} matches for "${parsed.itemQuery}"`;
+          return;
+        }
+
+        const item = top.item;
+
+        if (item.sizes) {
+          if (parsed.requestedSize || parsed.hasExplicitQty) {
+            const size = parsed.requestedSize || "Regular";
+            addToCart({
+              itemId: item.id,
+              name: item.name,
+              unitPrice: item.sizes[size],
+              variantLabel: size,
+              qty: parsed.qty
+            });
+            addedLabels.push(`${parsed.qty}x ${item.name} (${size})`);
+          } else {
+            fallbackFilterQuery = item.name;
+            fallbackMessage = `🎤 Tap Reg or Lrg for ${item.name}`;
+          }
+          return;
+        }
+
+        if (item.variants && item.variants.length > 0 && !item.allowQuickBase) {
+          const matchedVar = matchVariantFromVoice(item, parsed.itemQuery);
+          if (matchedVar) {
+            const unitPrice =
+              typeof matchedVar.variant === "string"
+                ? item.price
+                : item.price + (matchedVar.variant.extra || 0);
+            addToCart({
+              itemId: item.id,
+              name: item.name,
+              unitPrice,
+              variantLabel: matchedVar.vName,
+              qty: parsed.qty
+            });
+            addedLabels.push(`${parsed.qty}x ${item.name} (${matchedVar.vName})`);
+          } else {
+            fallbackFilterQuery = item.name;
+            fallbackMessage = `🎤 Choose flavor for ${item.name}`;
+            if (segments.length === 1) {
+              openItemModal(item);
+            }
+          }
+          return;
+        }
+
+        addToCart({
+          itemId: item.id,
+          name: item.name,
+          unitPrice: item.price,
+          variantLabel: "",
+          qty: parsed.qty
+        });
+        addedLabels.push(`${parsed.qty}x ${item.name}`);
+      });
+
+      if (fallbackFilterQuery) {
+        applyMenuSearchQuery(fallbackFilterQuery);
+        if (addedLabels.length > 0) {
+          showToast(`🎤 Added ${addedLabels.join(", ")} • ${fallbackMessage.replace(/^🎤\s*/, "")}`);
+        } else {
+          showToast(fallbackMessage);
+        }
+      } else if (addedLabels.length > 0) {
+        applyMenuSearchQuery("");
+        showToast(
+          unmatchedHeard
+            ? `🎤 Added ${addedLabels.join(", ")} (ignored "${unmatchedHeard}")`
+            : `🎤 Added ${addedLabels.join(", ")}`
+        );
+      } else if (unmatchedHeard) {
+        el.searchInput.value = state.searchQuery;
+        showToast(`🎤 Heard "${unmatchedHeard}" — not matched, tap 🎤 & speak closer`);
+      }
+    }
+
+    if (el.voiceSearchBtn) {
+      const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const defaultSearchPlaceholder = "Search or tap 🎤 (e.g. '2 Iced Latte', 'Peri Peri Fries')...";
+      let activeRecognition = null;
+      let isListening = false;
+      let previousSearchBeforeVoice = "";
+      let voiceHandledFinal = false;
+      let latestInterimTranscript = "";
+
+      const setListeningUI = (listening) => {
+        isListening = listening;
+        el.voiceSearchBtn.classList.toggle("is-listening", listening);
+        el.voiceSearchBtn.setAttribute("aria-pressed", listening ? "true" : "false");
+        el.voiceSearchBtn.title = listening
+          ? "Listening... tap to stop"
+          : "Voice Search / Order (e.g. '2 Iced Latte' or 'Peri Peri Fries')";
+      };
+
+      const stopVoiceListening = (abort = false) => {
+        if (!activeRecognition && !isListening) return;
+        const rec = activeRecognition;
+        activeRecognition = null;
+        latestInterimTranscript = "";
+        setListeningUI(false);
+        el.searchInput.placeholder = defaultSearchPlaceholder;
+        if (!voiceHandledFinal && el.searchInput.value !== state.searchQuery) {
+          el.searchInput.value = state.searchQuery;
+        }
+        if (rec) {
+          try {
+            if (abort) {
+              rec.abort();
+            } else {
+              rec.stop();
+            }
+          } catch (_) {}
+        }
+      };
+
+      ["pointerdown", "focus"].forEach((evtName) => {
+        el.searchInput.addEventListener(evtName, () => {
+          if (isListening || activeRecognition) {
+            stopVoiceListening(true);
+          }
+        });
+      });
+
+      el.voiceSearchBtn.addEventListener("click", () => {
+        if (!SpeechRecognitionCtor) {
+          showToast("Voice order requires Chrome or Edge browser");
+          return;
+        }
+
+        if (isListening && activeRecognition) {
+          stopVoiceListening(false);
+          return;
+        }
+
+        previousSearchBeforeVoice = state.searchQuery;
+        voiceHandledFinal = false;
+        latestInterimTranscript = "";
+
+        const recognition = new SpeechRecognitionCtor();
+        recognition.lang = "en-IN";
+        recognition.interimResults = true;
+        recognition.continuous = false;
+        recognition.maxAlternatives = 5;
+        activeRecognition = recognition;
+
+        recognition.onstart = () => {
+          if (recognition !== activeRecognition) return;
+          setListeningUI(true);
+          el.searchInput.value = "";
+          el.searchInput.placeholder = "Listening... speak clearly (e.g. '2 Iced Latte')";
+        };
+
+        recognition.onresult = (event) => {
+          if (recognition !== activeRecognition) return;
+          let interim = "";
+          let finalAlts = [];
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const res = event.results[i];
+            if (res.isFinal) {
+              for (let a = 0; a < res.length; a += 1) {
+                const txt = res[a] && res[a].transcript ? res[a].transcript.trim() : "";
+                if (txt) finalAlts.push(txt);
+              }
+            } else {
+              interim += res[0].transcript;
+            }
+          }
+          if (interim && finalAlts.length === 0) {
+            latestInterimTranscript = interim.trim();
+            el.searchInput.value = interim;
+          }
+          if (finalAlts.length > 0) {
+            voiceHandledFinal = true;
+            latestInterimTranscript = "";
+            handleVoiceTranscript(finalAlts);
+          }
+        };
+
+        recognition.onerror = (event) => {
+          if (recognition !== activeRecognition) return;
+          const errCode = event && event.error ? event.error : "";
+          if (!voiceHandledFinal) {
+            el.searchInput.value = previousSearchBeforeVoice;
+          }
+          if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+            showToast("Microphone permission blocked — allow mic access in browser");
+          } else if (errCode === "no-speech") {
+            showToast("Didn't hear clearly — tap 🎤 and speak closer to mic");
+          } else if (errCode === "audio-capture") {
+            showToast("No microphone detected on this device");
+          } else if (errCode === "network") {
+            showToast("Voice recognition needs internet connection");
+          } else if (errCode && errCode !== "aborted") {
+            showToast("Voice input stopped — try again");
+          }
+        };
+
+        recognition.onend = () => {
+          if (recognition !== activeRecognition) return;
+          const pendingInterim = !voiceHandledFinal ? latestInterimTranscript.trim() : "";
+          activeRecognition = null;
+          latestInterimTranscript = "";
+          setListeningUI(false);
+          el.searchInput.placeholder = defaultSearchPlaceholder;
+          if (pendingInterim) {
+            voiceHandledFinal = true;
+            handleVoiceTranscript([pendingInterim]);
+          } else if (!voiceHandledFinal && el.searchInput.value !== state.searchQuery) {
+            el.searchInput.value = state.searchQuery;
+          }
+        };
+
+        try {
+          recognition.start();
+        } catch (_) {
+          activeRecognition = null;
+          setListeningUI(false);
+          showToast("Could not start microphone — try again");
+        }
+      });
+    }
 
     document.querySelectorAll("[data-order-type]").forEach((btn) => {
       btn.addEventListener("click", () => {

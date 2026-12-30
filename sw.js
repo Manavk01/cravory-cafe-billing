@@ -1,4 +1,4 @@
-const CACHE_NAME = "cravory-pos-v4";
+const CACHE_NAME = "cravory-pos-v5";
 const APP_ASSETS = [
   "./",
   "./index.html",

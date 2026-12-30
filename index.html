@@ -96,10 +96,22 @@
           <input
             id="searchInput"
             type="search"
-            placeholder="Search coffee, boba, shake, pizza, pasta, brownie..."
+            placeholder="Search or tap 🎤 (e.g. '2 Iced Latte', 'Peri Peri Fries')..."
             autocomplete="off"
           />
-          <button id="clearSearchBtn" class="icon-clear hidden" type="button" aria-label="Clear search">✕</button>
+          <div class="search-actions">
+            <button id="clearSearchBtn" class="icon-clear hidden" type="button" aria-label="Clear search">✕</button>
+            <button
+              id="voiceSearchBtn"
+              class="icon-voice"
+              type="button"
+              title="Voice Search / Order (e.g. '2 Iced Latte' or 'Peri Peri Fries')"
+              aria-label="Voice search or order"
+              aria-pressed="false"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            </button>
+          </div>
         </div>
         <button id="customItemBtn" class="btn btn-soft" type="button">
           + Custom Item
