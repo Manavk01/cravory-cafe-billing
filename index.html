@@ -718,6 +718,30 @@
     </div>
   </div>
 
+  <!-- Worker Password Modal for Revealing Sales Amounts -->
+  <div id="statPasswordModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="statPasswordModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="statPasswordModalTitle">Enter Sales Password</h3>
+          <p id="statPasswordModalSub" class="modal-sub">Password required to view amount</p>
+        </div>
+        <button class="btn-icon close-modal" data-close="statPasswordModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="statPasswordInput">Password</label>
+          <input id="statPasswordInput" type="password" inputmode="numeric" placeholder="Enter password" autocomplete="off" />
+          <small id="statPasswordErrorText" class="error-text hidden">Incorrect password. Try again.</small>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal" data-close="statPasswordModal" type="button">Cancel</button>
+        <button id="confirmStatPasswordBtn" class="btn btn-primary" type="button">👁️ View Amount</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Settings & Menu Price Editor Modal -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-card modal-lg">

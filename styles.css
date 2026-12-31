@@ -2076,7 +2076,8 @@ input {
 #previewModal,
 #confirmEmailModal,
 #confirmCancelModal,
-#passwordModal {
+#passwordModal,
+#statPasswordModal {
   z-index: 95;
 }
 

@@ -19,6 +19,7 @@
 
   const DEFAULT_DELETE_PASSWORD = "1234";
   const DEFAULT_WORKER_PASSWORD = "0000";
+  const WORKER_SALES_REVEAL_PASSWORD = "2341";
   const ADMIN_IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes inactivity auto-locks Admin -> Worker
 
   const MENU_STOCK_SEED_VERSION = 2;
@@ -109,6 +110,7 @@
     totalDbOrders: 0,
     storageAlertDismissed: false,
     pendingDeleteAction: null, // { type: 'single', id, orderNumber } | { type: 'all' }
+    pendingStatRevealKey: null, // 'sales' | 'cash' | 'upi'
     pendingCancelTarget: null, // { id, orderNumber }
     pendingEmailPayload: null, // { ordersList, titleLabel }
     activeDetailOrder: null,
@@ -296,6 +298,11 @@
     deletePasswordInput: document.getElementById("deletePasswordInput"),
     passwordErrorText: document.getElementById("passwordErrorText"),
     confirmDeleteBtn: document.getElementById("confirmDeleteBtn"),
+    statPasswordModal: document.getElementById("statPasswordModal"),
+    statPasswordModalSub: document.getElementById("statPasswordModalSub"),
+    statPasswordInput: document.getElementById("statPasswordInput"),
+    statPasswordErrorText: document.getElementById("statPasswordErrorText"),
+    confirmStatPasswordBtn: document.getElementById("confirmStatPasswordBtn"),
     confirmCancelModal: document.getElementById("confirmCancelModal"),
     confirmCancelText: document.getElementById("confirmCancelText"),
     confirmCancelBtn: document.getElementById("confirmCancelBtn"),
@@ -505,6 +512,8 @@
 
     state.loggedRole = role;
     state.lastAdminActivityAt = Date.now();
+    state.revealedStats = { sales: false, cash: false, upi: false };
+    state.pendingStatRevealKey = null;
     sessionStorage.setItem(SESSION_KEYS.ROLE, role);
     el.loginModal.classList.add("hidden");
     applyLoggedRoleUI();
@@ -524,13 +533,16 @@
   function lockAdminToWorker(isAuto = false) {
     if (state.loggedRole !== "admin") return;
     state.loggedRole = "worker";
+    state.revealedStats = { sales: false, cash: false, upi: false };
+    state.pendingStatRevealKey = null;
     sessionStorage.setItem(SESSION_KEYS.ROLE, "worker");
     [
       el.dashboardModal,
       el.settingsModal,
       el.archiveModal,
       el.confirmEmailModal,
-      el.passwordModal
+      el.passwordModal,
+      el.statPasswordModal
     ].forEach((m) => {
       if (m) m.classList.add("hidden");
     });
@@ -544,6 +556,8 @@
 
   function performLogoutToLogin() {
     state.loggedRole = null;
+    state.revealedStats = { sales: false, cash: false, upi: false };
+    state.pendingStatRevealKey = null;
     sessionStorage.removeItem(SESSION_KEYS.ROLE);
     [
       el.dashboardModal,
@@ -551,6 +565,7 @@
       el.archiveModal,
       el.confirmEmailModal,
       el.passwordModal,
+      el.statPasswordModal,
       el.unsyncedLogoutModal
     ].forEach((m) => {
       if (m) m.classList.add("hidden");
@@ -2928,9 +2943,40 @@
     }
   }
 
+  function openStatPasswordModal(statKey) {
+    const statLabels = {
+      sales: "Today's Sales",
+      cash: "💵 Cash Today",
+      upi: "📱 UPI Today"
+    };
+    state.pendingStatRevealKey = statKey;
+    el.statPasswordInput.value = "";
+    el.statPasswordErrorText.classList.add("hidden");
+    el.statPasswordModalSub.textContent = `Password required to view ${statLabels[statKey] || "amount"}`;
+    el.statPasswordModal.classList.remove("hidden");
+    setTimeout(() => el.statPasswordInput.focus(), 50);
+  }
+
+  function submitStatPassword() {
+    const key = state.pendingStatRevealKey;
+    if (!key) return;
+    if (el.statPasswordInput.value !== WORKER_SALES_REVEAL_PASSWORD) {
+      el.statPasswordErrorText.classList.remove("hidden");
+      el.statPasswordInput.select();
+      return;
+    }
+    state.revealedStats[key] = true;
+    state.pendingStatRevealKey = null;
+    el.statPasswordModal.classList.add("hidden");
+    if (!el.historyModal.classList.contains("hidden")) {
+      renderHistoryModalContent();
+    }
+  }
+
   function openHistoryModal() {
     state.historyFilter = "waiting";
     state.revealedStats = { sales: false, cash: false, upi: false };
+    state.pendingStatRevealKey = null;
     renderHistoryModalContent();
     el.historyModal.classList.remove("hidden");
     if (state.dbConnected) {
@@ -3256,12 +3302,8 @@
   }
 
   function renderHistoryModalContent() {
-    const isAdmin = state.loggedRole === "admin";
-    if (!isAdmin && (state.historyFilter === "cash" || state.historyFilter === "upi")) {
-      state.historyFilter = "waiting";
-    }
     if (el.historyModalTitle) {
-      el.historyModalTitle.textContent = isAdmin ? "Today's Orders & Sales" : "Today's Orders";
+      el.historyModalTitle.textContent = "Today's Orders & Sales";
     }
 
     const todayOrdersAll = state.orders.filter(isOrderToday);
@@ -3273,26 +3315,22 @@
     const unpaidOrders = activeTodayOrders.filter((o) => o.paymentMode === "Pending");
     const unpaidTotal = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
 
-    const todayTotal = isAdmin ? activeTodayOrders.reduce((s, o) => s + (o.total || 0), 0) : 0;
-    const cashTotal = isAdmin ? activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).cash, 0) : 0;
-    const upiTotal = isAdmin ? activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).upi, 0) : 0;
+    const todayTotal = activeTodayOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const cashTotal = activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).cash, 0);
+    const upiTotal = activeTodayOrders.reduce((s, o) => s + getOrderCashUpiAmounts(o).upi, 0);
 
-    el.salesSummaryGrid.classList.toggle("worker-view", !isAdmin);
+    el.salesSummaryGrid.classList.remove("worker-view");
     el.salesSummaryGrid.innerHTML = `
       <button type="button" class="stat-card${state.historyFilter === "all" ? " active" : ""}" data-history-filter="all">
         <div class="stat-label">Today's Orders</div>
         <div class="stat-value">${activeTodayOrders.length}</div>
       </button>
-      ${
-        isAdmin
-          ? renderRevealableStatCard({
-              label: "Today's Sales",
-              amount: todayTotal,
-              statKey: "sales",
-              filterKey: "all"
-            })
-          : ""
-      }
+      ${renderRevealableStatCard({
+        label: "Today's Sales",
+        amount: todayTotal,
+        statKey: "sales",
+        filterKey: "all"
+      })}
       <button type="button" class="stat-card stat-waiting${state.historyFilter === "waiting" ? " active" : ""}" data-history-filter="waiting">
         <div class="stat-label">⏳ Waiting</div>
         <div class="stat-value">${waitingCount}</div>
@@ -3309,28 +3347,20 @@
         <div class="stat-label">❌ Canceled</div>
         <div class="stat-value">${canceledTodayCount}</div>
       </button>
-      ${
-        isAdmin
-          ? renderRevealableStatCard({
-              label: "💵 Cash Today",
-              amount: cashTotal,
-              statKey: "cash",
-              filterKey: "cash",
-              isActive: state.historyFilter === "cash"
-            })
-          : ""
-      }
-      ${
-        isAdmin
-          ? renderRevealableStatCard({
-              label: "📱 UPI Today",
-              amount: upiTotal,
-              statKey: "upi",
-              filterKey: "upi",
-              isActive: state.historyFilter === "upi"
-            })
-          : ""
-      }
+      ${renderRevealableStatCard({
+        label: "💵 Cash Today",
+        amount: cashTotal,
+        statKey: "cash",
+        filterKey: "cash",
+        isActive: state.historyFilter === "cash"
+      })}
+      ${renderRevealableStatCard({
+        label: "📱 UPI Today",
+        amount: upiTotal,
+        statKey: "upi",
+        filterKey: "upi",
+        isActive: state.historyFilter === "upi"
+      })}
     `;
 
     const filterTitles = {
@@ -6031,9 +6061,13 @@
     el.salesSummaryGrid.addEventListener("click", (e) => {
       const eyeBtn = e.target.closest("[data-toggle-stat]");
       if (eyeBtn) {
-        if (state.loggedRole !== "admin") return;
         const key = eyeBtn.dataset.toggleStat;
-        state.revealedStats[key] = !state.revealedStats[key];
+        const isRevealed = Boolean(state.revealedStats[key]);
+        if (state.loggedRole !== "admin" && !isRevealed) {
+          openStatPasswordModal(key);
+          return;
+        }
+        state.revealedStats[key] = !isRevealed;
         renderHistoryModalContent();
         return;
       }
@@ -6056,6 +6090,10 @@
     el.confirmDeleteBtn.addEventListener("click", executeConfirmedDelete);
     el.deletePasswordInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") executeConfirmedDelete();
+    });
+    el.confirmStatPasswordBtn.addEventListener("click", submitStatPassword);
+    el.statPasswordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitStatPassword();
     });
     el.confirmCancelBtn.addEventListener("click", () => {
       if (!state.pendingCancelTarget) return;
@@ -6161,10 +6199,20 @@
     }, 15000);
 
     // Close modal buttons & backdrop clicks
+    const resetModalCloseState = (targetId) => {
+      if (targetId === "statPasswordModal") {
+        state.pendingStatRevealKey = null;
+      } else if (targetId === "historyModal") {
+        state.revealedStats = { sales: false, cash: false, upi: false };
+        state.pendingStatRevealKey = null;
+      }
+    };
+
     document.querySelectorAll(".close-modal").forEach((btn) => {
       btn.addEventListener("click", () => {
         const targetId = btn.dataset.close;
         document.getElementById(targetId).classList.add("hidden");
+        resetModalCloseState(targetId);
       });
     });
 
@@ -6172,6 +6220,7 @@
       backdrop.addEventListener("click", (e) => {
         if (e.target === backdrop && backdrop.id !== "loginModal") {
           backdrop.classList.add("hidden");
+          resetModalCloseState(backdrop.id);
         }
       });
     });
